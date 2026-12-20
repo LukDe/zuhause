@@ -1,0 +1,1298 @@
+/* Zuhause – anpassbare Haushalts-App. Daten werden im Browser mit AES-GCM verschlüsselt
+   und als verschlüsselte Dateien in einem privaten GitHub-Repo gespeichert. */
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EUR=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
+const money=n=>EUR.format(+n||0);
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const[y,m,d]=String(s||'').split('-').map(Number);return y?new Date(y,(m||1)-1,d||1):new Date(NaN)};
+const pdt=(d,t)=>{const x=pd(d);if(t&&/^\d\d?:\d\d/.test(t)){const[h,mi]=t.split(':').map(Number);x.setHours(h,mi)}return x};
+const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const fd=s=>{const d=pd(s);return isNaN(d)?'':d.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'})};
+const fdl=d=>d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+const ft=d=>d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+const num=v=>{if(typeof v==='number')return v;const s=String(v??'').trim();const n=s.includes(',')?parseFloat(s.replace(/\./g,'').replace(',','.')):parseFloat(s);return isNaN(n)?0:n};
+const numIn=v=>{if(v===''||v==null)return '';const n=num(v);return String(v).trim()===''?'':Math.round(n*100)/100};
+const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+const toast=t=>{const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),2800)};
+
+/* ================= Speicher: IndexedDB auf dem Gerät ================= */
+const idb=(()=>{let p;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('zuhause',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+ const tx=async(mode,f)=>{const d=await open();return new Promise((res,rej)=>{const t=d.transaction('kv',mode);const q=f(t.objectStore('kv'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})};
+ return{get:k=>tx('readonly',s=>s.get(k)),set:(k,v)=>tx('readwrite',s=>{s.put(v,k)}),clear:()=>tx('readwrite',s=>{s.clear()})}})();
+
+/* ================= Verschlüsselung ================= */
+const te=new TextEncoder(),td=new TextDecoder();
+const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(String(s).replace(/\s/g,'')),c=>c.charCodeAt(0));
+let KEY=null,MAC=null,RAW=null,phase='app',VAULT=null;
+/* Schlüssel aus dem Haushalts-Passwort: Argon2id (64 MB Speicher, 3 Durchläufe) → 64 Byte:
+   32 Byte AES-256-GCM für die Daten, 32 Byte HMAC-SHA-256 für verschleierte Dateinamen. */
+const ARGON={m:65536,t:3,p:1};
+async function argon(pass,salt,len,prm=ARGON){if(!window.hashwasm||!hashwasm.argon2id)throw new Error('argon2');
+ return hashwasm.argon2id({password:pass,salt,parallelism:prm.p,iterations:prm.t,memorySize:prm.m,hashLength:len,outputType:'binary'})}
+async function useRaw(raw){KEY=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);MAC=await crypto.subtle.importKey('raw',raw.slice(32,64),{name:'HMAC',hash:'SHA-256'},false,['sign']);for(const k in NAMES)delete NAMES[k]}
+/* Jede Datei ist an ihren Zweck gebunden (AAD): vertauschte oder fremde Dateien fallen auf. */
+async function enc(u8,aad,k=KEY){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(aad)},k,u8));const o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);return o}
+async function dec(u8,aad,k=KEY){return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u8.subarray(0,12),additionalData:te.encode(aad)},k,u8.subarray(12)))}
+const hex=u8=>[...u8].map(b=>b.toString(16).padStart(2,'0')).join('');
+const NAMES={};
+async function pname(l,m=MAC){if(m===MAC&&NAMES[l])return NAMES[l];const n='d/'+hex(new Uint8Array(await crypto.subtle.sign('HMAC',m,te.encode(l)))).slice(0,32)+'.bin';if(m===MAC)NAMES[l]=n;return n}
+const fpath=id=>'f/'+id+'.bin';
+/* Gerätesperre: der Haushaltsschlüssel liegt auf dem Gerät nur verschlüsselt –
+   mit Face ID/Fingerabdruck (Passkey mit PRF) oder einer PIN (Argon2id). */
+async function hkdfKey(ikm){const b=await crypto.subtle.importKey('raw',ikm,'HKDF',false,['deriveKey']);return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:te.encode('zuhause-vault'),info:te.encode('v1')},b,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+const prfAvail=async()=>{try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch{return false}};
+async function prfSecret(credId,salt){const a=await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,allowCredentials:[{type:'public-key',id:credId}],userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:salt}}}}});
+ const r=a.getClientExtensionResults()?.prf?.results?.first;if(!r)throw new Error('noprf');return hkdfKey(new Uint8Array(r))}
+async function prfRegister(){const salt=crypto.getRandomValues(new Uint8Array(32));
+ const c=await navigator.credentials.create({publicKey:{rp:{name:'Zuhause zu zweit',id:location.hostname},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'Zuhause zu zweit',displayName:'Zuhause zu zweit'},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},timeout:60000,extensions:{prf:{eval:{first:salt}}}}});
+ const ex=c.getClientExtensionResults()?.prf;if(!ex||ex.enabled===false)throw new Error('noprf');
+ const id=new Uint8Array(c.rawId),f=ex.results?.first;return{key:f?await hkdfKey(new Uint8Array(f)):await prfSecret(id,salt),extra:{credId:id,prfSalt:salt}}}
+async function seal(mode,wrap,extra){
+ if(mode==='plain'){await idb.set('vault',{mode,k:KEY,m:MAC})}
+ else{const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode('vault')},wrap,RAW));await idb.set('vault',{mode,iv,ct,fails:0,...extra})}
+ await idb.set('tok',await enc(te.encode(CFG.token),'token'));RAW&&RAW.fill(0);RAW=null;VAULT=await idb.get('vault')}
+async function openVault(wrap){const raw=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:VAULT.iv,additionalData:te.encode('vault')},wrap,VAULT.ct));await useRaw(raw);raw.fill(0)}
+async function loadToken(){const t=await idb.get('tok');CFG.token=td.decode(await dec(t,'token'))}
+const saveCfg=()=>{const{token,...c}=CFG;return idb.set('cfg',c)};
+function genPass(){const A='abcdefghijkmnpqrstuvwxyz23456789',r=crypto.getRandomValues(new Uint8Array(24));let o='';for(let i=0;i<24;i++){o+=A[r[i]%32];if(i%4===3&&i<23)o+='-'}return o}
+
+/* ================= GitHub ================= */
+let CFG=null,BR='main';
+async function gh(path,opt={}){
+ const r=await fetch('https://api.github.com/repos/'+CFG.repo+path,{cache:'no-store',...opt,headers:{Authorization:'Bearer '+CFG.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opt.body?{'Content-Type':'application/json'}:{})}});
+ if(!r.ok){const e=new Error('GitHub '+r.status);e.status=r.status;try{e.body=await r.json()}catch{}throw e}
+ return r.status===204?null:r.json()}
+async function blob(sha,cache){if(cache){try{const c=await idb.get('b:'+sha);if(c)return c}catch{}}
+ const j=await gh('/git/blobs/'+sha);const u=unb64(j.content);if(cache)idb.set('b:'+sha,u).catch(()=>{});return u}
+const putFile=(path,bytes,msg,sha)=>gh('/contents/'+path,{method:'PUT',body:JSON.stringify({message:'Update',content:b64(bytes),branch:BR,...(sha?{sha}:{})})});
+
+/* ================= Daten & Sync ================= */
+const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat'];
+const PCOLS=['loans','accounts'];            // dürfen privat sein (eigener Schlüssel)
+const ALL=['meta',...COLS];
+const S={hh:null};COLS.forEach(c=>S[c]=[]);
+let DATA={},SHA={},FILES={},syncing=null,lastSync=0,syncErr='',me=null,loaded=false;
+let PKEY=null,PMAC=null,PRAW=null;
+const merge=(loc,rem)=>{const o={...rem};for(const[id,r]of Object.entries(loc||{}))if(!o[id]||(o[id]._u||0)<(r._u||0))o[id]=r;return o};
+const allCols=()=>PKEY?[...ALL,...PCOLS.map(c=>'priv:'+c)]:ALL;
+async function keyFor(c){if(c.startsWith('priv:')){const l='priv/'+me+'/'+c.slice(5);return{k:PKEY,aad:l,p:await pname(l,PMAC)}}return{k:KEY,aad:'data/'+c,p:await pname('data/'+c)}}
+function rebuild(){
+ for(const c of COLS){S[c]=Object.entries(DATA[c]||{}).filter(([,v])=>!v._del).map(([id,v])=>({...v,id}));
+  if(PCOLS.includes(c))S[c]=S[c].concat(Object.entries(DATA['priv:'+c]||{}).filter(([,v])=>!v._del).map(([id,v])=>({...v,id,_priv:true})))}
+ const m=DATA.meta||{};S.hh=m.household&&!m.household._del?m.household:null;
+ mapWork();S.events=S.events.concat(WORK);
+ if(detail){const b=$('#cms');if(b)b.innerHTML=cmHTML(detail.id)}
+ render();
+ if(loaded&&lastSync&&KEY&&S.hh&&me&&!booking){booking=true;setTimeout(()=>{booking=false;bookAuto();ensureWorkKey()},300)}}
+let booking=false;
+async function pull(){
+ const t=await gh('/git/trees/'+BR+'?recursive=1');const m={};for(const x of t.tree)if(x.type==='blob')m[x.path]=x.sha;FILES=m;
+ let ch=false;
+ if(CFG.saltSha&&m['salt.json']!==CFG.saltSha){phase='rekeyed';render();return}
+ for(const c of allCols()){const{k,aad,p}=await keyFor(c),sha=m[p];
+  if(sha&&sha!==SHA[p]){const bytes=await blob(sha);const items=JSON.parse(td.decode(await dec(bytes,aad,k))).items||{};DATA[c]=merge(DATA[c],items);SHA[p]=sha;ch=true;idb.set('c:'+c,{sha,bytes}).catch(()=>{})}
+  if(!sha&&SHA[p])delete SHA[p]}
+ if(await loadWork())ch=true;
+ lastSync=Date.now();syncErr='';loaded=true;
+ setTimeout(flushOffline,50);setTimeout(prefetchImportant,1500);idb.set('lastSync',lastSync).catch(()=>{});saveBgPaths();
+ if(ch)rebuild();else header();
+ if(KEY&&S.hh)ensureWorkKey();
+ if(KEY&&S.hh&&me)bookAuto()}
+/* Daueraufträge, Verträge und Kredite automatisch buchen. Feste IDs pro Monat → nie doppelt, auch auf mehreren Geräten. */
+function steps(startStr,every,dayFix,fn){const st=pd(startStr);if(isNaN(st))return;const t=new Date(),ev=Math.max(1,+every||1);let y=st.getFullYear(),mo=st.getMonth();
+ for(let k=0;k<400;k++){const day=dayFix?Math.min(28,Math.max(1,+dayFix)):Math.min(st.getDate(),new Date(y,mo+1,0).getDate());const d=new Date(y,mo,day);if(d>t)break;if(d>=st)fn(d);mo+=ev;y+=Math.floor(mo/12);mo%=12}}
+function bookAuto(){const ch={expenses:0,income:0};const add=(col,id,v)=>{if((DATA[col]||{})[id])return;DATA[col]={...(DATA[col]||{}),[id]:{...v,...(col==='expenses'&&isKey(v)?{kw:weights()}:{}),ts:Date.now(),photos:[],_u:Date.now(),_by:me}};ch[col]++};
+ for(const r of S.recurring){if(r.paused)continue;steps(r.start,r.every,r.day||1,d=>{const id='rec-'+r.id+'-'+ymd(d).slice(0,7),base={title:r.title,amount:r.amount,date:ymd(d),cat:r.cat||'',biz:r.biz||'',note:'Dauerauftrag',rec:r.id};
+  if(r.kind==='in')add('income',id,{...base,from:r.from||me});else add('expenses',id,{...base,paidBy:r.paidBy||me,split:r.split||'key',shares:r.shares})})}
+ for(const c of S.contracts){if(!c.book||!memberById(c.payer))continue;steps(c.first,c.interval,0,d=>add('expenses','con-'+c.id+'-'+ymd(d).slice(0,7),{title:c.title,amount:c.cost,date:ymd(d),paidBy:c.payer,split:c.share||'key',shares:c.shares,cat:c.cat||'',biz:c.biz||'',note:'Vertrag',con:c.id}))}
+ for(const l of S.loans){if(l._priv||!l.book||!memberById(l.payer))continue;steps(l.first,l.interval||1,0,d=>add('expenses','loan-'+l.id+'-'+ymd(d).slice(0,7),{title:'Rate: '+l.title,amount:l.rate,date:ymd(d),paidBy:l.payer,split:l.share||'key',shares:l.shares,cat:'',biz:l.biz||'',note:'Kredit',loan:l.id}))}
+ if(ch.expenses||ch.income){rebuild();if(ch.expenses)save('expenses');if(ch.income)save('income')}}
+function sync(){if(syncing)return syncing;
+ syncing=pull().catch(e=>{syncErr=e.status===401?'Zugangsschlüssel ungültig oder abgelaufen':e.status===404||e.status===403?'Kein Zugriff aufs Daten-Repo':e.name==='OperationError'?'Daten passen nicht zum Schlüssel':'offline';header()}).finally(()=>{syncing=null});return syncing}
+const queue={};
+function save(c){queue[c]=(queue[c]||Promise.resolve()).then(()=>doSave(c)).catch(e=>{if(e.offline){syncErr='offline';header();if(Date.now()-offToast>60e3){offToast=Date.now();toast('Offline gespeichert – wird übertragen, sobald Internet da ist.')}}else toast(e.status===401?'Speichern abgelehnt: Zugangsschlüssel prüfen.':'Nicht übertragen – wird automatisch erneut versucht.')});return queue[c]}
+async function doSave(c,tries=0){
+ const{k,aad,p}=await keyFor(c),old=Date.now()-60*864e5,items={};
+ for(const[id,v]of Object.entries(DATA[c]||{}))if(!(v._del&&v._u<old))items[id]=v;
+ if(c==='chat'){const ids=Object.keys(items).filter(k=>!items[k]._del).sort((a,b)=>(items[b].ts||0)-(items[a].ts||0));for(const k of ids.slice(2000))delete items[k]}
+ const bytes=await enc(te.encode(JSON.stringify({items})),aad,k);
+await idb.set('c:'+c,{sha:SHA[p]||null,bytes,pending:true}).catch(()=>{});DIRTY.add(c);
+ if(!navigator.onLine)throw Object.assign(new Error('offline'),{offline:true});
+ try{const r=await putFile(p,bytes,'',SHA[p]);SHA[p]=r.content.sha;FILES[p]=r.content.sha;DIRTY.delete(c);idb.set('c:'+c,{sha:r.content.sha,bytes}).catch(()=>{})}
+ catch(e){if((e.status===409||e.status===422)&&tries<4){await pull();return doSave(c,tries+1)}if(!e.status)e.offline=true;throw e}}
+async function saveBgPaths(){try{const m={};for(const c of ALL)m[c]=await pname('data/'+c);await idb.set('bg',{repo:CFG.repo,branch:BR,paths:m})}catch{}}
+const DIRTY=new Set();let offToast=0;
+async function flushOffline(){for(const c of[...DIRTY])await save(c);
+ let q=[];try{q=(await idb.get('upq'))||[]}catch{}
+ for(const id of[...q]){const u=await idb.get('up:'+id);if(!u){q=q.filter(x=>x!==id);continue}try{const r=await putFile(u.path,u.bytes,'');FILES[u.path]=r.content.sha;await idb.set('up:'+id,null);q=q.filter(x=>x!==id);await idb.set('upq',q)}catch{break}}
+ header()}
+async function pendingCount(){let q=[];try{q=(await idb.get('upq'))||[]}catch{}return DIRTY.size+q.length}
+const isKey=v=>!v.settle&&v.paidBy!=='konto'&&(!v.split||v.split==='key'||v.split==='h');
+async function put(c,id,obj){const v={...obj};delete v.id;delete v._priv;if(c==='expenses'&&isKey(v)&&!v.kw)v.kw=weights();v._u=Date.now();v._by=me;DATA[c]={...(DATA[c]||{}),[id]:v};rebuild();return save(c)}
+async function del(c,id){DATA[c]={...(DATA[c]||{}),[id]:{_del:1,_u:Date.now()}};rebuild();return save(c)}
+const colOf=(col,it)=>it&&it._priv?'priv:'+col:col;
+
+/* ================= Privater Bereich (eigenes Passwort, nur für eine Person lesbar) ================= */
+const psaltPath=async id=>'p/'+hex(new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode('psalt:'+id)))).slice(0,32)+'.json';
+async function usePraw(raw){PKEY=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);PMAC=await crypto.subtle.importKey('raw',raw.slice(32,64),{name:'HMAC',hash:'SHA-256'},false,['sign'])}
+async function privOpen(pass,create){const msg=t=>{const e=$('#pv_msg');if(e)e.textContent=t};
+ if(pass.length<12)return msg('Mindestens 12 Zeichen.');
+ const path=await psaltPath(me),sha=FILES[path];
+ try{if(sha&&!create){msg('Prüfe …');const j=JSON.parse(td.decode(await blob(sha)));const raw=await argon(pass,unb64(j.salt),64);await usePraw(raw);
+   try{if(td.decode(await dec(unb64(j.check),'pcheck',PKEY))!=='ok')throw 0}catch{PKEY=PMAC=null;return msg('Falsches Passwort für den privaten Bereich.')}PRAW=raw}
+  else{if(sha)return msg('Es gibt schon einen privaten Bereich.');if(pass!==$('#pv_pw2').value)return msg('Die Passwörter stimmen nicht überein.');
+   msg('Lege an …');const salt=crypto.getRandomValues(new Uint8Array(16)),raw=await argon(pass,salt,64);await usePraw(raw);PRAW=raw;
+   const r=await putFile(path,te.encode(JSON.stringify({v:1,kdf:'argon2id',salt:b64(salt),check:b64(await enc(te.encode('ok'),'pcheck',PKEY))})),'');FILES[path]=r.content.sha}
+  if($('#pv_keep')?.checked)await idb.set('praw',await enc(PRAW,'praw'));
+  await sync();toast('Privater Bereich offen');render()}catch(e){msg('Das hat nicht geklappt.')}}
+async function privClose(){PKEY=PMAC=null;PRAW&&PRAW.fill(0);PRAW=null;for(const c of PCOLS)delete DATA['priv:'+c];await idb.set('praw',null);rebuild()}
+
+/* ================= Arbeitskalender (vom GitHub-Job, mit öffentlichem Schlüssel verschlüsselt) ================= */
+let WORK=[],workSha=null;
+async function ensureWorkKey(){if(FILES['pub.json']||!KEY)return;
+ try{const kp=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:3072,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
+  const pub=new Uint8Array(await crypto.subtle.exportKey('spki',kp.publicKey)),prv=new Uint8Array(await crypto.subtle.exportKey('pkcs8',kp.privateKey));
+  const r1=await putFile('privkey.bin',await enc(prv,'privkey'),'');FILES['privkey.bin']=r1.content.sha;
+  const r2=await putFile('pub.json',te.encode(JSON.stringify({alg:'RSA-OAEP-256',spki:b64(pub)})),'');FILES['pub.json']=r2.content.sha}catch{}}
+async function loadWork(){const sha=FILES['work/away.bin'];if(!sha||sha===workSha||!FILES['privkey.bin'])return false;
+ try{const prv=await crypto.subtle.importKey('pkcs8',await dec(await blob(FILES['privkey.bin'],true),'privkey'),{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+  const j=JSON.parse(td.decode(await blob(sha)));const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},prv,unb64(j.k));
+  const ak=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);const pl=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(j.iv),additionalData:te.encode('work')},ak,unb64(j.ct));
+  const d=JSON.parse(td.decode(pl));workSha=sha;WORKRAW={items:d.items||[],at:d.at};mapWork();return true}catch{return false}}
+let WORKRAW={items:[]};
+function mapWork(){WORK=WORKRAW.items.map((x,i)=>{const m=(S.hh?.members||[]).find(p=>String(p.ics||'')===String(x.p));if(!m)return null;const s=new Date(x.s),e=new Date(x.e);
+ return{id:'work-'+i,work:true,title:'Arbeit: '+(x.ort||'unterwegs'),d1:ymd(s),t1:ft(s),d2:ymd(e),t2:ft(e),allday:!!x.allday,away:[m.id],care:{},note:'Automatisch aus dem Arbeitskalender von '+m.name+(WORKRAW.at?' · Stand '+new Date(WORKRAW.at).toLocaleString('de-DE'):'')}}).filter(Boolean)}
+
+/* ================= Fotos & Dateien (verschlüsselt) ================= */
+const URLS={};
+async function shrink(file){
+ try{const bmp=await createImageBitmap(file);const sc=Math.min(1,1800/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.82))}catch{return file}}
+async function upload(file,priv){
+ const isPdf=file.type==='application/pdf';
+ if(!isPdf&&!/^image\//.test(file.type)&&file.type!==''){toast('Nur Fotos oder PDFs.');return null}
+ if(file.size>40e6){toast('Datei ist zu groß (max. 40 MB).');return null}
+ toast(isPdf?'PDF wird verschlüsselt und hochgeladen …':'Foto wird verschlüsselt und hochgeladen …');
+ try{const b=isPdf?file:await shrink(file),id=uid(),type=isPdf?'application/pdf':(b.type||'image/jpeg');
+  if(b.size>20e6){toast('Datei ist zu groß (max. 20 MB nach Verkleinern).');return null}
+  if(priv&&!PKEY){toast('Privaten Bereich erst entsperren.');return null}
+  const bytes=await enc(new Uint8Array(await b.arrayBuffer()),(priv?'pfiles/':'files/')+id,priv?PKEY:KEY);URLS[id]=URL.createObjectURL(b);
+  try{if(!navigator.onLine)throw{};const r=await putFile(fpath(id),bytes,'Datei');FILES[fpath(id)]=r.content.sha}
+  catch(e){if(e&&e.status)throw e;await idb.set('up:'+id,{path:fpath(id),bytes});const q=(await idb.get('upq'))||[];q.push(id);await idb.set('upq',q);toast('Offline: Foto wird später verschlüsselt hochgeladen.')}
+  return{id,t:isPdf?'pdf':'img',type,...(priv?{k:'p'}:{})}}
+ catch(e){toast(e.status===401?'Hochladen abgelehnt: Zugangsschlüssel prüfen.':'Hochladen fehlgeschlagen.');return null}}
+async function fileURL(id,type,pk){if(URLS[id])return URLS[id];const sha=FILES[fpath(id)];if(pk&&!PKEY)return null;
+ try{const loc=sha?null:await idb.get('up:'+id);if(!sha&&!loc)return null;const pl=await dec(loc?loc.bytes:await blob(sha,true),(pk?'pfiles/':'files/')+id,pk?PKEY:KEY);return URLS[id]=URL.createObjectURL(new Blob([pl],{type:type||'image/jpeg'}))}catch{return null}}
+async function rmFile(id){const p=fpath(id),sha=FILES[p];if(!sha)return;try{await gh('/contents/'+p,{method:'DELETE',body:JSON.stringify({message:'Update',sha,branch:BR})});delete FILES[p]}catch{}}
+let hyd=0;
+function hydrate(){for(const el of document.querySelectorAll('[data-ph]:not([data-ok])')){el.dataset.ok='1';
+ fileURL(el.dataset.ph,el.dataset.ty,el.dataset.pk).then(u=>{if(!u){el.removeAttribute('data-ok');return}if(el.tagName==='IMG')el.src=u;else el.href=u})}}
+new MutationObserver(()=>{clearTimeout(hyd);hyd=setTimeout(hydrate,30)}).observe(document.body,{childList:true,subtree:true});
+
+/* ================= Formular-Bausteine ================= */
+function field(f,v){const id='f_'+f.k,val=v??f.d??'',cls=`fld${f.half?' half':''}`;
+ if(f.t==='multi'){const sel=new Set(Array.isArray(v)?v:(f.d||[]));return `<fieldset class="fld" data-k="${f.k}" id="${id}"><span>${esc(f.l)}</span><div class="chips">${f.o.map(([o,l])=>`<label class="chip"><input type="checkbox" value="${esc(o)}"${sel.has(o)?' checked':''}> ${esc(l)}</label>`).join('')}</div></fieldset>`}
+ if(f.t==='pct'){const cur=v||{};return `<fieldset class="fld" data-k="${f.k}" id="${id}"><span>${esc(f.l)}</span>${f.o.map(([o,l])=>`<label class="pctrow"><span>${esc(l)}</span><input inputmode="decimal" data-pk="${esc(o)}" value="${esc(cur[o]??'')}"> ${f.unit||'%'}</label>`).join('')}</fieldset>`}
+ if(f.t==='care'){const cur=v||{};return f.o.length?`<fieldset class="fld" data-k="${f.k}" id="${id}"><span>${esc(f.l)}</span>${f.o.map(([dep,l])=>`<label class="pctrow"><span>${esc(l)}</span><select data-dep="${esc(dep)}">${f.who.map(([w,wl])=>`<option value="${esc(w)}"${cur[dep]===w?' selected':''}>${esc(wl)}</option>`).join('')}</select></label>`).join('')}</fieldset>`:''}
+ if(f.t==='check')return `<label class="chk" data-k="${f.k}"><input type="checkbox" id="${id}"${v?' checked':''}> ${esc(f.l)}</label>`;
+ let inp;if(f.t==='select')inp=`<select id="${id}">${f.o.map(([o,l])=>`<option value="${esc(o)}"${String(val)===String(o)?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
+ else if(f.t==='area')inp=`<textarea id="${id}" rows="3">${esc(val)}</textarea>`;
+ else if(f.t==='num')inp=`<input id="${id}" inputmode="decimal" value="${esc(val===''?'':String(val).replace('.',','))}">`;
+ else inp=`<input id="${id}" type="${f.t||'text'}" value="${esc(val)}"${f.list?` list="${f.list}" autocomplete="off"`:''}>`;
+ return `<label class="${cls}" data-k="${f.k}"><span>${esc(f.l)}${f.r?' *':''}</span>${inp}</label>`}
+function readForm(spec){const o={};for(const f of spec){const e=document.getElementById('f_'+f.k);if(!e)continue;o[f.k]=f.t==='multi'?[...e.querySelectorAll('input:checked')].map(x=>x.value):f.t==='pct'?Object.fromEntries([...e.querySelectorAll('[data-pk]')].filter(x=>x.value!=='').map(x=>[x.dataset.pk,num(x.value)])):f.t==='care'?Object.fromEntries([...e.querySelectorAll('[data-dep]')].filter(x=>x.value).map(x=>[x.dataset.dep,x.value])):f.t==='check'?e.checked:f.t==='num'?numIn(e.value):e.value.trim()}return o}
+function applyIf(){for(const f of formSpec||[]){const w=$(`#pan [data-k="${f.k}"]`);if(!w)continue;let show=true;
+ if(f.if){const e=document.getElementById('f_'+f.if[0]);show=!!e&&(e.type==='checkbox'?(e.checked?'on':'')===f.if[1]:e.value===f.if[1])}if(f.ifn){const e=document.getElementById('f_'+f.ifn[0]);if(e&&e.value===f.ifn[1])show=false}if(f.ifnot){const e=document.getElementById('f_'+f.ifnot);show=!(e&&e.checked)}w.classList.toggle('hide',!show)}}
+function openSheet(html){$('#pan').innerHTML=html;$('#sheet').classList.remove('hide');document.body.style.overflow='hidden'}
+function closeSheet(){$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
+
+/* ================= Haushalt: Mitglieder, Module, Anteile ================= */
+let view='start',sub={geld:'aus',pfl:'p',month:null,past:false,pet:null,pt:'s',week:0,biz:null},pending=false,detail=null,formPhotos=[],formSpec=null,formCol=null,formItem=null,formPriv=false,afterSave=null,cmPhotos=[],newMode=false;
+const DEFMOD={shopping:true,meals:true,docs:true,pets:true,loans:false,accounts:false,vehicles:false,biz:false,assets:false};
+const MODN={shopping:'Einkaufsliste',meals:'Essensplan',docs:'Dokumente',pets:'Haustiere',loans:'Kredite & Abzahlungen',accounts:'Konten',vehicles:'Fahrzeuge',biz:'Geschäfte & Firmen',assets:'Gemeinsame Anschaffungen'};
+const H=()=>S.hh||{members:[],mods:{}};
+const members=()=>H().members||[];
+const adults=()=>members().filter(m=>m.kind!=='child'&&!m.left);
+const kids=()=>members().filter(m=>m.kind==='child'&&!m.left);
+const memberById=id=>members().find(m=>m.id===id);
+const petById=id=>S.pets.find(p=>p.id===id);
+const mod=k=>{const m=H().mods||{};return m[k]??DEFMOD[k]};
+const PCOL=['#2f9c8e','#e09a2c','#6c8fd6','#b5639b','#7a9a3a','#c27c4e','#4e8fa8','#a8794e'];
+const colorOf=id=>{const i=members().findIndex(m=>m.id===id);return i<0?'var(--mute)':PCOL[i%PCOL.length]};
+const nm=id=>id==='konto'?'Gemeinsame Kasse':id==='extern'?'Sonstige':id==='alle'?'Alle':id==='wechsel'?'Abwechselnd':id==='jeder'?'Jeder selbst':id==='sitter'?'Betreuung':memberById(id)?.name||petById(id)?.name||'';
+const hhName=()=>{const n=[...members().filter(m=>!m.left).map(m=>m.name),...(mod('pets')?S.pets.filter(p=>!p.left).map(p=>p.name):[])].filter(Boolean);return n.length>1?n.slice(0,-1).join(', ')+' & '+n[n.length-1]:n[0]||'zuhause'};
+const A=()=>adults().map(m=>[m.id,m.name]);
+const ALLM=()=>members().filter(m=>!m.left).map(m=>[m.id,m.name]);
+function weights(){const a=adults(),w={};let t=0;for(const m of a){const v=num(m.share);w[m.id]=v>0?v:0;t+=w[m.id]}if(t<=0){a.forEach(m=>w[m.id]=1);t=a.length||1}for(const k in w)w[k]/=t;return w}
+const keyTxt=()=>adults().map(m=>`${m.name} ${Math.round(weights()[m.id]*100)} %`).join(' / ');
+function shareMap(e){const s=e.split||e.share||'key';if((s==='key'||s==='h')&&e.kw)return e.kw;if(s==='abs'){const a=num(e.amount)||1,o={};for(const[k,v]of Object.entries(e.shares||{}))o[k]=num(v)/a;return o}if(s==='custom'){const c=e.shares||{};let t=0;for(const k in c)t+=num(c[k]);if(t>0){const o={};for(const k in c)o[k]=num(c[k])/t;return o}}if(memberById(s))return{[s]:1};return weights()}
+function nets(){const n={};members().filter(m=>m.kind!=='child').forEach(m=>n[m.id]=0);
+ for(const e of S.expenses){if(e.paidBy==='konto'||(e.biz&&!e.settle))continue;const a=num(e.amount);if(memberById(e.paidBy))n[e.paidBy]=(n[e.paidBy]||0)+a;const sm=e.settle?{[e.split]:1}:shareMap(e);for(const k in sm)n[k]=(n[k]||0)-a*sm[k]}
+ for(const k in n)n[k]=Math.round(n[k]*100)/100;return n}
+function transfers(){const n=nets(),cr=[],db=[];for(const[k,v]of Object.entries(n)){if(v>.009)cr.push([k,v]);else if(v<-.009)db.push([k,-v])}
+ cr.sort((a,b)=>b[1]-a[1]);db.sort((a,b)=>b[1]-a[1]);const out=[];let i=0,j=0;
+ while(i<db.length&&j<cr.length){const x=Math.min(db[i][1],cr[j][1]);if(x>=.01)out.push({from:db[i][0],to:cr[j][0],amt:Math.round(x*100)/100});db[i][1]-=x;cr[j][1]-=x;if(db[i][1]<.01)i++;if(cr[j][1]<.01)j++}return out}
+function balText(){if(!S.hh)return '';const t=transfers();if(!t.length)return 'Alle sind quitt.';if(t.length===1)return `${nm(t[0].from)} schuldet ${nm(t[0].to)} ${money(t[0].amt)}`;return t.length+' Ausgleichszahlungen offen'}
+const splitTxt=e=>e.paidBy==='konto'?'aus der gemeinsamen Kasse':e.split==='abs'?'importierte Aufteilung':e.split==='custom'?'eigene Aufteilung':memberById(e.split)?'gehört '+esc(nm(e.split)):'nach Schlüssel';
+const inMonth=(s,m)=>String(s||'').slice(0,7)===m;
+const curMonth=()=>ymd(new Date()).slice(0,7);
+const hhExp=()=>S.expenses.filter(e=>!e.settle&&!e.biz);
+/* ---------- Termine & Betreuung ---------- */
+const evStart=e=>e.allday?pd(e.d1):pdt(e.d1,e.t1||'00:00');
+function evEnd(e){let x;if(e.allday){x=pd(e.d2||e.d1);x.setDate(x.getDate()+1)}else x=pdt(e.d2||e.d1,e.t2||e.t1||'23:59');const s=evStart(e);if(!(x>s))x=new Date(s.getTime()+36e5);return x}
+const deps=()=>[...kids().filter(k=>k.care!==false).map(k=>({id:k.id,name:k.name})),...(mod('pets')?S.pets.filter(p=>p.care!==false&&!p.left).map(p=>({id:p.id,name:p.name})):[])];
+function gaps(from,days){
+ const s0=from.getTime(),e0=s0+days*864e5,D=deps(),AD=adults();if(!D.length||!AD.length)return[];
+ const iv=S.events.map(ev=>({ev,s:evStart(ev).getTime(),e:evEnd(ev).getTime()})).filter(x=>!isNaN(x.s)&&x.e>s0&&x.s<e0);
+ const b=[...new Set([s0,e0,...iv.flatMap(x=>[x.s,x.e])])].filter(t=>t>=s0&&t<=e0).sort((p,q)=>p-q);const out=[];
+ for(let i=0;i<b.length-1;i++){const m=(b[i]+b[i+1])/2,act=iv.filter(x=>x.s<=m&&x.e>m),away=new Set(act.flatMap(x=>x.ev.away||[])),cared=new Set(act.flatMap(x=>Object.entries(x.ev.care||{}).filter(([,v])=>v).map(([k])=>k)));
+  if(AD.some(a=>!away.has(a.id)))continue;const lone=D.filter(d=>!away.has(d.id)&&!cared.has(d.id));if(!lone.length)continue;
+  const l=out[out.length-1];if(l&&l.e===b[i]){l.e=b[i+1];lone.forEach(d=>l.who.add(d.id))}else out.push({s:b[i],e:b[i+1],who:new Set(lone.map(d=>d.id))})}
+ return out}
+const awayOn=(d,id)=>{const s=d.getTime(),e=s+864e5;return S.events.some(ev=>(ev.away||[]).includes(id)&&evStart(ev).getTime()<e&&evEnd(ev).getTime()>s)};
+const chWho=c=>{if(c.who!=='wechsel')return c.who;const r=(c.rot&&c.rot.length?c.rot:adults().map(m=>m.id));return r[(+c.turn||0)%r.length]};
+const openChores=()=>S.chores.filter(c=>!c.closed).sort((x,y)=>String(x.due||'9').localeCompare(String(y.due||'9')));
+function cNext(c){if(!c.end)return null;const end=pd(c.end);if(isNaN(end))return null;const r=+c.renew||0,t=today();if(r>0)while(end<t)end.setMonth(end.getMonth()+r);const n=new Date(end);n.setDate(n.getDate()-7*(+c.notice||0));return{end,notice:n}}
+const monthly=c=>num(c.cost)/(+c.interval||1);
+const ccount=id=>S.comments.filter(c=>c.on===id).length;
+const EVERY={1:'täglich',2:'alle 2 Tage',3:'alle 3 Tage',7:'wöchentlich',14:'alle 2 Wochen',30:'monatlich',90:'vierteljährlich',365:'jährlich'};
+const IV={1:'monatlich',3:'vierteljährlich',6:'halbjährlich',12:'jährlich'};
+const PLT={gassi:['🦮','Gassi'],futter:['🥣','Gefüttert'],tierarzt:['🩺','Tierarzt'],gewicht:['⚖️','Gewicht'],training:['🎾','Training'],notiz:['📝','Notiz']};
+const SLOT={frueh:'Frühstück',mittag:'Mittag',abend:'Abend'};
+const DOCK=['Notfall & Ausweise','Gesundheit','Wohnung & Verträge','Kinder','Tiere','Versicherung','Garantie & Rechnung','Fahrzeug','Geschäft','Sonstiges'];
+const ACCK=['Girokonto','Tagesgeld','Depot','Bargeld / Kasse','Sonstiges'];
+const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
+const daysTo=s=>{const d=pd(s);return isNaN(d)?null:Math.ceil((d-today())/864e5)};
+const monthsSince=s=>{const d=pd(s);if(isNaN(d))return 0;const t=new Date();return Math.max(0,(t.getFullYear()-d.getFullYear())*12+t.getMonth()-d.getMonth())};
+function loanState(l){const iv=+l.interval||1,paid=Math.floor(monthsSince(l.asOf)/iv),rest=Math.max(0,num(l.rest)-num(l.rate)*paid),left=num(l.rate)>0?Math.ceil(rest/num(l.rate)):null,end=left!=null?(()=>{const d=new Date();d.setMonth(d.getMonth()+left*iv);return d})():null;return{rest,left,end,monthly:num(l.rate)/iv}}
+function potState(bu,m){const lim=num(bu.monthly),E=hhExp(),sp=E.filter(e=>e.cat===bu.id&&inMonth(e.date,m)).reduce((s,e)=>s+num(e.amount),0),inM=S.income.filter(i=>!i.biz&&i.cat===bu.id&&inMonth(i.date,m)).reduce((s,i)=>s+num(i.amount),0);
+ let carry=0;if(bu.roll){const st=bu.start||ymd(new Date(bu.ts||Date.now())).slice(0,7);let[y,mo]=st.split('-').map(Number);
+  for(let k=0;k<240;k++){const mm=y+'-'+pad(mo);if(mm>=m)break;carry+=lim-E.filter(e=>e.cat===bu.id&&inMonth(e.date,mm)).reduce((s,e)=>s+num(e.amount),0)+S.income.filter(i=>i.cat===bu.id&&inMonth(i.date,mm)).reduce((s,i)=>s+num(i.amount),0);mo++;if(mo>12){mo=1;y++}}}
+ const avail=lim+carry+inM;return{spent:sp,avail,left:avail-sp}}
+const dl=list=>list.filter(x=>x.d!=null);
+function deadlines(lim=60){const o=[];
+ for(const c of S.contracts){const n=cNext(c);if(n){const d=Math.ceil((n.notice-today())/864e5);if(d>=0&&d<=lim)o.push({col:'contracts',it:c,t:'Kündigen: '+c.title,d})}}
+ if(mod('docs'))for(const x of S.docs){const d=daysTo(x.expires);if(d!=null&&d<=(+x.remind||30)&&d>=-30)o.push({col:'docs',it:x,t:'Läuft ab: '+x.title,d})}
+ if(mod('vehicles'))for(const v of S.vehicles)for(const[k,l]of[['tuev','TÜV'],['service','Inspektion'],['tires','Reifenwechsel']]){const d=daysTo(v[k]);if(d!=null&&d<=45&&d>=-60)o.push({col:'vehicles',it:v,t:l+': '+v.title,d})}
+ if(mod('pets'))for(const p of S.pets)for(const[k,l]of[['vacc','Impfung'],['worm','Wurmkur']]){const d=daysTo(p[k]);if(d!=null&&d<=21&&d>=-14)o.push({col:'pets',it:p,t:l+': '+p.name,d})}
+ return o.sort((a,b)=>a.d-b.d)}
+
+/* ================= Bausteine ================= */
+const dot=id=>`<span class="dot" style="background:${id==='warn'?'var(--coral)':colorOf(id)}"></span>`;
+const cBadge=id=>{const n=ccount(id);return n?` · 💬 ${n}`:''};
+function row(col,it,main,subl,right,did){return `<div class="row" data-open="${col}:${esc(it.id)}">${did===null?'<span class="dot" style="opacity:0"></span>':dot(did)}<div class="t"><b>${it._priv?'🔒 ':''}${esc(main)}</b><span>${subl}${(it.photos||[]).length?' · 📷':''}${cBadge(it.id)}</span></div>${right||''}</div>`}
+function phHTML(list,rm){return(list||[]).map((p,i)=>`<figure>${p.t==='pdf'?`<a class="pdf" data-ph="${esc(p.id)}" data-ty="application/pdf"${p.k?' data-pk="1"':''} target="_blank" rel="noopener">PDF</a>`:`<img data-ph="${esc(p.id)}" data-ty="${esc(p.type||'image/jpeg')}"${p.k?' data-pk="1"':''} alt="Foto" data-big="${esc(p.id)}">`}${rm?`<button data-rmph="${i}" aria-label="Entfernen">×</button>`:''}</figure>`).join('')}
+const upBtns=pdf=>`<div class="acts" style="margin-top:6px"><label class="btn ghost sm">📷 Foto aufnehmen<input type="file" accept="image/*" capture="environment" hidden data-up></label><label class="btn ghost sm">🖼 ${pdf?'Bild oder PDF':'Aus Galerie'}<input type="file" accept="image/*${pdf?',application/pdf':''}" hidden data-up></label></div>`;
+const pill=(d,lab)=>`<span class="pill${d<=7?' w':''}">${d<0?'überfällig':d===0?'heute':lab||d+' T.'}</span>`;
+function careCard(days,quick){
+ const t=today(),gs=gaps(t,days),AD=adults().slice(0,4),D=deps();let h='';
+ for(let i=0;i<days;i++){const d=new Date(t);d.setDate(t.getDate()+i);const s=d.getTime(),e=s+864e5,g=gs.find(x=>x.s<e&&x.e>s);
+  h+=`<div class="day${g?' gap':''}${i===0?' today':''}" data-day="${ymd(d)}" title="${esc(fdl(d))}">${d.toLocaleDateString('de-DE',{weekday:'short'})}<b>${d.getDate()}</b><div class="l">${AD.map(a=>`<i style="${awayOn(d,a.id)?'background:'+colorOf(a.id):''}"></i>`).join('')}</div>${g?'<em>allein</em>':''}</div>`}
+ const dn=D.map(x=>x.name),title=D.length?(dn.length>2?'Betreuung':dn.join(' & '))+': wer ist da?':'Wer ist wann weg?';
+ const list=gs.map(g=>{const s=new Date(g.s),e=new Date(g.e);return `<div class="row" data-fix="${g.s}:${g.e}:${[...g.who].join(',')}">${dot('warn')}<div class="t"><b>${esc([...g.who].map(nm).join(', '))} ${g.who.size>1?'wären':'wäre'} allein</b><span>${esc(fdl(s))}, ${ft(s)} bis ${s.toDateString()===e.toDateString()?ft(e):esc(fd(ymd(e)))+' '+ft(e)}</span></div><button class="btn sm">Betreuung eintragen</button></div>`}).join('');
+ return `<div class="card"><h2>${esc(title)} ${D.length?`<span class="pill${gs.length?' w':''}">${gs.length?gs.length+' Lücke'+(gs.length>1?'n':''):'alles abgedeckt'}</span>`:''}</h2>
+ <div class="strip">${h}</div><div class="key">${AD.map(a=>`<span>${dot(a.id)}${esc(a.name)} weg</span>`).join('')}${D.length?`<span>${dot('warn')}niemand da</span>`:''}</div>
+ ${list?'<div style="margin-top:8px">'+list+'</div>':''}${quick?petQuick():''}</div>`}
+function petQuick(){if(!mod('pets')||!S.pets.length)return '';const t=ymd(new Date());
+ return S.pets.slice(0,3).map(p=>{const l=S.petLog.filter(x=>x.pet===p.id&&x.date===t),c=k=>l.filter(x=>x.type===k).length,g=l.filter(x=>x.type==='gassi').sort((a,b)=>String(b.time).localeCompare(String(a.time)))[0];
+  return `<div class="dlq"><span><b>${esc(p.name)}</b> heute: 🦮 ${c('gassi')}×${g?' (zuletzt '+esc(g.time||'')+', '+esc(nm(g.by))+')':''} · 🥣 ${c('futter')}×</span><span><button class="btn sm ghost" data-plq="${esc(p.id)}:gassi">+ Gassi</button><button class="btn sm ghost" data-plq="${esc(p.id)}:futter">+ Futter</button></span></div>`}).join('')}
+function goalTile(g){const p=g.kind==='geld'&&num(g.target)>0?Math.min(100,num(g.saved)/num(g.target)*100):Math.min(100,num(g.pct)||0);
+ return `<div class="tile" data-open="goals:${esc(g.id)}"><b>${esc(g.title)}</b><div class="bar"><i style="width:${p}%"></i></div><span class="mute">${g.kind==='geld'?money(g.saved)+' von '+money(g.target):Math.round(p)+' %'}${g.deadline?' · bis '+esc(fd(g.deadline)):''}${cBadge(g.id)}</span></div>`}
+function evRow(e){const s=evStart(e),x=evEnd(e),who=(e.away||[]).map(nm).filter(Boolean),care=Object.entries(e.care||{}).filter(([,v])=>v).map(([k,v])=>nm(k)+' bei '+(v==='sitter'?(e.sitter||'Betreuung'):nm(v)));
+ const aw=(e.away||[]).filter(id=>memberById(id)?.kind!=='child'&&memberById(id));
+ return row('events',e,e.title,`${esc(fd(ymd(s)))}${e.allday?'':' '+ft(s)+'–'+ft(x)}${who.length?' · weg: '+esc(who.join(', ')):''}${care.length?' · '+esc(care.join(', ')):''}${e.biz?' · 💼 '+esc(S.biz.find(b=>b.id===e.biz)?.title||''):''}`,'',aw.length===1?aw[0]:aw.length>1?'warn':null)}
+function choreRow(c){const w=chWho(c),t=ymd(new Date()),late=c.due&&c.due<t;
+ return `<div class="row" data-open="chores:${esc(c.id)}"><button class="chk-btn" data-done="${esc(c.id)}" aria-label="Erledigt"></button><div class="t"><b>${c.pet?'🐾 ':''}${esc(c.title)}</b><span>${esc(nm(w))}${c.due?' · '+(late?'<span style="color:var(--coral);font-weight:700">überfällig seit '+esc(fd(c.due))+'</span>':c.due===t?'heute':esc(fd(c.due))):''}${+c.every?' · '+esc(EVERY[c.every]||'alle '+c.every+' Tage'):''}${(c.photos||[]).length?' · 📷':''}${cBadge(c.id)}</span></div>${dot(w)}</div>`}
+const expRow=e=>row('expenses',e,e.settle?'Ausgleich':e.title,`${esc(fd(e.date))} · ${e.settle?esc(nm(e.paidBy))+' an '+esc(nm(e.split)):(e.paidBy==='konto'?splitTxt(e):'bezahlt von '+esc(nm(e.paidBy))+' · '+splitTxt(e))}${e.for?' · für '+esc(nm(e.for)):''}${e.veh?' · 🚗':''}`,`<span class="amt">${money(e.amount)}</span>`,e.paidBy);
+const scanFab=biz=>`<label class="btn fab fab2">📷 Bon<input type="file" accept="image/*" capture="environment" hidden data-scan${biz?` data-scan-biz="${esc(biz)}"`:''}></label>`;
+const empty=t=>`<div class="empty">${t}</div>`;
+const card=(t,b,extra='')=>`<div class="card"><h2>${t}${extra}</h2>${b}</div>`;
+
+/* ================= Ansichten ================= */
+const V={};
+V.start=()=>{
+ const t=ymd(new Date()),due=openChores().filter(c=>c.due&&c.due<=t);
+ const now=Date.now(),evs=S.events.filter(e=>evEnd(e).getTime()>now).sort((x,y)=>evStart(x)-evStart(y)).slice(0,4);
+ const fr=deadlines(),goals=S.goals.filter(g=>!g.done).slice(0,4),shop=S.shopping.filter(s=>!s.done),ms=S.meals.filter(x=>x.date===t);
+ return careCard(14,true)
+ +card('Fällig heute',due.length?due.map(choreRow).join(''):empty('Nichts fällig. Schön.'),' <a class="mute" href="#pflichten">alle</a>')
+ +(()=>{const u=unread();if(!u.length)return '';const at=u.filter(mentionsMe);return card(`Neu im Chat (${u.length})`,u.slice(-3).map(x=>`<div class="row" data-go="chat">${dot(x.by)}<div class="t"><b>${esc(nm(x.by))}${mentionsMe(x)?' · hat dich erwähnt':''}</b><span>${msgHTML((x.text||'📷').slice(0,140))}</span></div></div>`).join(''),' <a class="mute" href="#chat">öffnen</a>')})()
+ +card('Nächste Termine',evs.length?evs.map(evRow).join(''):empty('Keine Termine eingetragen.'),' <a class="mute" href="#kalender">Kalender</a>')
+ +(fr.length?card('Fristen',fr.slice(0,8).map(f=>row(f.col,f.it,f.t,f.d<0?'überfällig':'in '+f.d+' Tagen',pill(f.d),null)).join('')):'')
+ +(mod('meals')&&ms.length?card("Heute gibt's",ms.map(x=>row('meals',x,x.title,esc(SLOT[x.slot]||'')+(x.cook?' · kocht: '+esc(nm(x.cook)):''),'',x.cook)).join(''),' <a class="mute" href="#essen">Essensplan</a>'):'')
+ +(mod('shopping')?card('Einkaufsliste',`<p class="mute" style="margin:0">${shop.length?shop.length+' Sachen offen: '+esc(shop.slice(0,6).map(s=>s.title).join(', ')):'Leer.'}</p>`,' <a class="mute" href="#geld" data-gsl="ein">öffnen</a>'):'')
+ +card('Gemeinsame Ziele',goals.length?'<div class="grid2">'+goals.map(goalTile).join('')+'</div>':empty('Noch kein Ziel. Unter Pflichten → Ziele anlegen.'),' <a class="mute" href="#pflichten" data-sub="z">alle</a>')};
+
+V.geld=()=>{
+ const m=sub.month||curMonth(),[y,mo]=m.split('-').map(Number),label=new Date(y,mo-1,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'});
+ const segs=[['aus','Ausgaben'],...(mod('shopping')?[['ein','Einkauf']]:[]),['bud','Töpfe'],['ana','Auswertung']];
+ const seg=`<div class="seg">${segs.map(([k,l])=>`<button data-gs="${k}" class="${sub.geld===k?'on':''}">${l}</button>`).join('')}</div>`;
+ const nav=`<div class="mnav"><button data-mon="-1" aria-label="Vormonat">‹</button><b>${esc(label)}</b><button data-mon="1" aria-label="Nächster Monat">›</button></div>`;
+ if(sub.geld==='ana')return seg+nav+analysis(m);
+ if(sub.geld==='ein'&&mod('shopping')){const op=S.shopping.filter(s=>!s.done).sort((a,b)=>(a._u||0)-(b._u||0)),dn=S.shopping.filter(s=>s.done);
+  const it=s=>`<div class="row"><button class="chk-btn${s.done?' on':''}" data-shop="${esc(s.id)}" aria-label="${s.done?'Zurück auf die Liste':'In den Wagen'}"></button><div class="t"><b style="${s.done?'text-decoration:line-through;opacity:.6':''}">${esc(s.title)}</b><span>${esc(nm(s.by))}</span></div><button class="x" data-shopdel="${esc(s.id)}" aria-label="Entfernen">×</button></div>`;
+  return seg+card('Einkaufsliste',`<form class="cmf" id="shopf" style="margin:0 0 6px"><input id="shopin" data-keep placeholder="z. B. Hafermilch, Windeln …" autocomplete="off" class="inl"><button class="btn">Dazu</button></form><p class="mute" style="margin:0 0 6px">Mehrere mit Komma trennen.${mod('meals')?' <a href="#essen">Aus dem Essensplan übernehmen</a>':''}</p>${op.length?op.map(it).join(''):empty('Nichts auf der Liste.')}`)
+  +(dn.length?card(`Im Wagen (${dn.length})`,dn.map(it).join('')+`<div class="acts"><label class="btn">📷 Bon scannen & abschließen<input type="file" accept="image/*" capture="environment" hidden data-scan data-scan-shop></label><button class="btn ghost" data-shopdone>Ohne Bon abschließen</button><button class="btn ghost" data-shopclear>Nur leeren</button></div>`):'')}
+ if(sub.geld==='aus'){
+  const ex=S.expenses.filter(e=>inMonth(e.date,m)&&!e.biz).sort((a,b)=>String(b.date).localeCompare(String(a.date))),tot=ex.filter(e=>!e.settle).reduce((s,e)=>s+num(e.amount),0),tr=transfers(),n=nets();
+  return seg+card('Wer schuldet wem',(tr.length?tr.map(x=>`<div class="row">${dot(x.from)}<div class="t"><b>${esc(nm(x.from))} → ${esc(nm(x.to))}</b><span>${money(x.amt)}</span></div><button class="btn sm" data-settle="${esc(x.from)}:${esc(x.to)}:${x.amt}">Bezahlt</button></div>`).join(''):`<div class="big">Alle sind quitt.</div>`)
+   +(adults().length>2?`<p class="mute">${adults().map(a=>esc(a.name)+': '+(n[a.id]>=0?'+':'')+money(n[a.id])).join(' · ')}</p>`:'')+`<p class="mute">Erst überweisen, dann „Bezahlt“ tippen. Geld bewegt die App nicht. Schlüssel: ${esc(keyTxt())}</p>`)
+  +nav+card('Ausgaben',ex.length?ex.map(expRow).join(''):empty('Noch keine Ausgaben in diesem Monat.'),` <span class="mute">${money(tot)}</span>`)}
+ const fix=S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0),inc=S.income.filter(i=>inMonth(i.date,m)&&!i.biz),depo=k=>inc.filter(i=>i.from===k).reduce((s,i)=>s+num(i.amount),0);
+ const end=m+'-31',kb=S.income.filter(i=>!i.biz&&String(i.date||'')<=end).reduce((s,i)=>s+num(i.amount),0)-S.expenses.filter(e=>e.paidBy==='konto'&&String(e.date||'')<=end).reduce((s,e)=>s+num(e.amount),0);
+ const rows=S.budgets.map(bu=>{const p=potState(bu,m),pc=p.avail>0?Math.min(100,p.spent/p.avail*100):(p.spent?100:0);
+  return `<div class="tile" data-open="budgets:${esc(bu.id)}"><b>${esc(bu.name)}${bu.roll?' <span class="pill">spart an</span>':''}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)} · ${p.left<0?'<b style="color:var(--coral);display:inline">'+money(-p.left)+' drüber</b>':'noch '+money(p.left)}</span></div>`}).join('');
+ const none=hhExp().filter(e=>!e.cat&&inMonth(e.date,m)).reduce((s,e)=>s+num(e.amount),0),plan=S.budgets.reduce((s,b)=>s+num(b.monthly),0);
+ return seg+nav+card('Töpfe',rows?'<div class="grid2">'+rows+'</div>':empty('Lege Töpfe an, z. B. Essen, Freizeit, Urlaub, Kinder, Tiere. Bei „Urlaub“ den Übertrag anhaken, dann spart der Topf an.')+(none?`<p class="mute">Ohne Topf: ${money(none)}</p>`:''))
+ +card('Gemeinsame Kasse',`<div class="big"${kb<0?' style="color:var(--coral)"':''}>${money(kb)}</div><p class="mute" style="margin:2px 0 10px">Stand Ende ${esc(label)} · für Geld, das ihr wirklich gemeinsam zurücklegt</p>
+  <dl class="facts">${adults().map(a=>{const so=num(a.dep);return `<dt>${esc(a.name)}</dt><dd>${money(depo(a.id))}${so?` von ${money(so)}${depo(a.id)<so?' · <span style="color:var(--coral)">fehlt '+money(so-depo(a.id))+'</span>':' ✓'}`:''}</dd>`}).join('')}</dl>
+  <div class="acts"><button class="btn" data-new="income">+ Einzahlung</button></div>`,' <span class="pill">optional</span>')
+ +card('Daueraufträge',S.recurring.length?S.recurring.map(r=>row('recurring',r,r.title,`${r.kind==='in'?'Einzahlung von '+esc(nm(r.from)):'Ausgabe · '+esc(nm(r.paidBy))} · ${esc(IV[r.every]||'monatlich')} am ${+r.day||1}.${r.paused?' · pausiert':''}`,`<span class="amt"${r.kind==='in'?' style="color:var(--ok)"':''}>${r.kind==='in'?'+':'−'}${money(r.amount)}</span>`,r.kind==='in'?r.from:r.paidBy)).join(''):empty('Monatliche Einzahlungen, Abos, Taschengeld … werden automatisch gebucht.'),' <button class="btn ghost sm" data-new="recurring">+ Neu</button>')
+ +card('Monat im Überblick',`<dl class="facts"><dt>Geplant in Töpfen</dt><dd>${money(plan)}</dd><dt>Fixkosten (Verträge)</dt><dd>${money(fix)}</dd><dt>Zusammen</dt><dd>${money(plan+fix)}</dd></dl><a href="#vertraege" class="mute">Verträge ansehen</a>`)
+ +`<button class="btn fab" data-new="budgets">+ Topf</button>`};
+function analysis(m){
+ const ex=hhExp().filter(e=>inMonth(e.date,m)),tot=ex.reduce((s,e)=>s+num(e.amount),0),by={},fo={};
+ for(const e of ex){const k=S.budgets.find(b=>b.id===e.cat)?.name||'Ohne Topf';by[k]=(by[k]||0)+num(e.amount);if(e.for){fo[e.for]=(fo[e.for]||0)+num(e.amount)}}
+ const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...cats.map(c=>c[1]));
+ const pr=ex.filter(e=>e.paidBy!=='konto'),paid=k=>pr.filter(e=>e.paidBy===k).reduce((s,e)=>s+num(e.amount),0),sh=k=>pr.reduce((s,e)=>s+num(e.amount)*(shareMap(e)[k]||0),0),dep=k=>S.income.filter(i=>i.from===k&&inMonth(i.date,m)).reduce((s,i)=>s+num(i.amount),0);
+ const[y,mo]=m.split('-').map(Number),hist=[];for(let i=5;i>=0;i--){const d=new Date(y,mo-1-i,1),mm=ymd(d).slice(0,7);hist.push([d.toLocaleDateString('de-DE',{month:'short'}),hhExp().filter(e=>inMonth(e.date,mm)).reduce((s,e)=>s+num(e.amount),0),mm===m])}
+ const hm=Math.max(1,...hist.map(h=>h[1])),hbar=(l,v,max,cls)=>`<div class="hb"><span>${esc(l)}</span><div class="bar ${cls||''}"><i style="width:${v/max*100}%"></i></div><b>${money(v)}</b></div>`;
+ const fe=Object.entries(fo).sort((a,b)=>b[1]-a[1]);
+ return card('Ausgegeben',`<div class="big">${money(tot)}</div>`+(cats.length?cats.map(([k,v])=>hbar(k,v,mx)).join(''):empty('Keine Ausgaben in diesem Monat.')))
+ +(fe.length?card('Für wen',fe.map(([k,v])=>hbar(nm(k),v,Math.max(...fe.map(x=>x[1])))).join('')):'')
+ +card('Wer hat was getragen',`<dl class="facts">${adults().map(a=>`<dt>${esc(a.name)}</dt><dd>${money(paid(a.id))} bezahlt · Anteil ${money(sh(a.id))}${dep(a.id)?' · '+money(dep(a.id))+' eingezahlt':''}</dd>`).join('')}</dl><p class="mute">Offen insgesamt: ${esc(balText())}</p>`)
+ +card('Letzte 6 Monate',hist.map(([l,v,c])=>hbar(l,v,hm,c?'cur':'')).join(''))}
+
+const planSeg=w=>`<div class="seg"><a href="#kalender" class="${w==='k'?'on':''}">Kalender</a><a href="#pflichten" data-sub="p" class="${w==='p'?'on':''}">Pflichten</a><a href="#pflichten" data-sub="z" class="${w==='z'?'on':''}">Ziele</a></div>`;
+V.kalender=()=>{
+ const now=new Date(),t=today();let evs=[...S.events].sort((x,y)=>evStart(x)-evStart(y));
+ evs=sub.past?evs.filter(e=>evEnd(e)<now).reverse():evs.filter(e=>evEnd(e)>=t);
+ let last='',h='';for(const e of evs.slice(0,150)){const k=ymd(evStart(e));if(k!==last){h+=`<div class="dayhead">${esc(fdl(evStart(e)))}</div>`;last=k}h+=evRow(e)}
+ const wm=members().filter(m=>m.ics);
+ return planSeg('k')+careCard(28)+card(sub.past?'Vergangene Termine':'Kommende Termine',h||empty('Keine Termine. Tragt ein, wer wann weg ist – die App warnt, wenn Kinder oder Tiere allein wären.'),` <button class="btn ghost sm" data-past>${sub.past?'Kommende':'Vergangene'}</button>`)
+ +card('Arbeitskalender',`<p class="mute">${WORK.length?WORK.length+' Arbeitstermine außerhalb des Wohnorts automatisch übernommen.':wm.length?'Eingerichtet für '+esc(wm.map(m=>m.name).join(', '))+' – noch keine Termine abgeholt.':'Noch nicht eingerichtet: Anleitung in der README, danach unter Mehr → Haushalt die Kalender-Nummer pro Person setzen. Vorher mit der IT klären, ob ihr den Kalender veröffentlichen dürft.'}</p>`)
+ +card('In den Handy-Kalender',`<p class="mute">Termine, Fristen, TÜV, Impftermine und Ablaufdaten als Kalenderdatei mit Erinnerungen. Bei Änderungen einfach neu exportieren.</p><button class="btn ghost" data-ics>Kalenderdatei erstellen</button>`)
+ +`<button class="btn fab" data-new="events">+ Termin</button>`};
+
+V.pflichten=()=>{
+ const seg=planSeg(sub.pfl==='z'?'z':'p');
+ if(sub.pfl==='z'){const op=S.goals.filter(g=>!g.done),dn=S.goals.filter(g=>g.done);
+  return seg+card('Gemeinsame Ziele',op.length?'<div class="grid2">'+op.map(goalTile).join('')+'</div>':empty('Sparziel (Urlaub, Auto, Rücklage) oder Vorhaben (Kinderzimmer streichen, Hundeschule) anlegen.'))+(dn.length?card('Erreicht',dn.map(g=>row('goals',g,g.title,'erreicht','',null)).join('')):'')+`<button class="btn fab" data-new="goals">+ Ziel</button>`}
+ const op=openChores(),dn=S.chores.filter(c=>c.closed),cnt={};for(const c of S.chores)for(const[k,v]of Object.entries(c.doneN||{}))cnt[k]=(cnt[k]||0)+v;const tt=Object.values(cnt).reduce((a,b)=>a+b,0);
+ const mine=op.filter(c=>{const w=chWho(c);return w===me||w==='alle'});
+ return seg+card('Wer macht wie viel',tt?`<div class="fair">${members().filter(m=>cnt[m.id]).map(m=>`<i style="width:${cnt[m.id]/tt*100}%;background:${colorOf(m.id)}"></i>`).join('')}</div><div class="key" style="margin:0">${members().filter(m=>cnt[m.id]).map(m=>`<span>${dot(m.id)}${esc(m.name)}: ${cnt[m.id]}</span>`).join('')}</div>`:'<p class="mute">Sobald ihr Pflichten abhakt, seht ihr hier die Verteilung.</p>')
+ +card('Für dich, '+esc(nm(me)),mine.length?mine.map(choreRow).join(''):empty('Nichts offen.'))
+ +card('Alle offenen Pflichten',op.length?op.map(choreRow).join(''):empty('Wiederkehrende Pflichten anlegen: Müll, Bad, Gassi, Kinder zur Kita, Pflanzen gießen …'))
+ +(dn.length?card('Erledigt (einmalig)',dn.slice(-10).reverse().map(c=>row('chores',c,c.title,'erledigt '+esc(fd(c.last))+' von '+esc(nm(c.lastBy)),'',c.lastBy)).join('')):'')+`<button class="btn fab" data-new="chores">+ Pflicht</button>`};
+
+V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="dot" style="opacity:0"></span><div class="t"><b>${t}</b><span>${s}</span></div>›</div>`;
+ return card('Mehr',it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
+ +(mod('loans')?it('kredite','Kredite & Abzahlungen',`${S.loans.length} · Restschuld ${money(S.loans.filter(l=>!l._priv).reduce((s,l)=>s+loanState(l).rest,0))}`):'')
+ +(mod('accounts')?it('konten','Konten',`${S.accounts.length} Konten`):'')
+ +(mod('assets')?it('anschaffungen','Gemeinsame Anschaffungen',`${S.assets.length} Dinge`):'')
+ +(mod('vehicles')?it('fahrzeuge','Fahrzeuge',`${S.vehicles.length} · TÜV, Inspektion, Kosten`):'')
+ +(mod('biz')?it('geschaefte','Geschäfte & Firmen',`${S.biz.length} · getrennt vom Privaten`):'')
+ +(mod('pets')?it('tiere','Haustiere',S.pets.length?esc(S.pets.map(p=>p.name).join(', ')):'noch keine'):'')
+ +(mod('meals')?it('essen','Essensplan','Woche planen, Zutaten auf die Einkaufsliste'):'')
+ +(mod('docs')?it('dokumente','Dokumente',`${S.docs.length} abgelegt`):'')
+ +it('notfall','🆘 Notfall','Wichtige Infos & Dokumente, immer offline')
+ +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
+ +it('haushalt','Haushalt & Einstellungen','Personen, Module, privater Bereich, Sicherheit'))};
+
+V.vertraege=()=>{
+ const L=S.contracts,tot=L.reduce((s,c)=>s+monthly(c),0),fair=k=>L.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c)*(c.payer==='jeder'?weights()[k]||0:(shareMap(c)[k]||0)),0),by=k=>L.filter(c=>c.payer===k&&!c.biz).reduce((s,c)=>s+monthly(c),0);
+ const list=[...L].sort((x,y)=>(cNext(x)?.notice||9e15)-(cNext(y)?.notice||9e15));
+ return card('Fixkosten im Monat',`<div class="big">${money(tot)}</div><dl class="facts" style="margin-top:8px">${adults().map(a=>`<dt>${esc(a.name)}</dt><dd>${money(by(a.id))} abgebucht · fair ${money(fair(a.id))}</dd>`).join('')}</dl><p class="mute">Verträge mit „automatisch buchen“ laufen in die Abrechnung – so gleicht sich aus, wer mehr Verträge auf dem eigenen Konto hat.</p>`)
+ +card('Verträge',list.length?list.map(c=>{const n=cNext(c),d=n?Math.ceil((n.notice-today())/864e5):null;
+  return row('contracts',c,c.title,`${esc(c.provider||'')}${c.provider?' · ':''}${money(c.cost)} ${esc(IV[c.interval]||'')} · ${esc(nm(c.payer))}${c.biz?' · 💼':''}${n?' · kündbar bis '+esc(fd(ymd(n.notice))):''}`,d!=null&&d>=0&&d<=60?pill(d):'',c.payer)}).join(''):empty('Miete, Strom, Internet, Handys, Versicherungen, Streaming, Kita … mit Foto oder PDF.'))
+ +`<button class="btn fab" data-new="contracts">+ Vertrag</button>`};
+
+V.kredite=()=>{const sh=S.loans.filter(l=>!l._priv),pv=S.loans.filter(l=>l._priv),sum=l=>l.reduce((s,x)=>s+loanState(x).rest,0),mon=l=>l.reduce((s,x)=>s+loanState(x).monthly,0);
+ const r=l=>{const st=loanState(l);return row('loans',l,l.title,`${esc(l.lender||'')}${l.lender?' · ':''}Rate ${money(l.rate)} ${esc(IV[l.interval]||'monatlich')}${st.end?' · fertig ca. '+esc(st.end.toLocaleDateString('de-DE',{month:'short',year:'numeric'})):''}${l.book?' · wird gebucht':''}`,`<span class="amt">${money(st.rest)}</span>`,l._priv?null:l.payer)};
+ return card('Gemeinsame Kredite & Abzahlungen',`<div class="big">${money(sum(sh))}</div><p class="mute">Restschuld · ${money(mon(sh))} im Monat</p>`+(sh.length?sh.map(r).join(''):empty('Ratenkauf, Autokredit, Baufinanzierung, Privatdarlehen …')))
+ +(PKEY?card('🔒 Nur für dich',`<p class="mute">Restschuld ${money(sum(pv))} · ${money(mon(pv))} im Monat. Die anderen sehen das nicht.</p>`+(pv.length?pv.map(r).join(''):empty('Noch nichts Privates.'))):privHint())
+ +`<button class="btn fab" data-new="loans">+ Kredit</button>`};
+const privHint=()=>card('🔒 Privat',`<p class="mute">Eigene Kredite und Konten, die die anderen nichts angehen, kannst du in deinem privaten Bereich ablegen – mit eigenem Passwort verschlüsselt.</p><a class="btn ghost sm" href="#haushalt">Privaten Bereich einrichten oder öffnen</a>`);
+
+V.konten=()=>{const sh=S.accounts.filter(a=>!a._priv),pv=S.accounts.filter(a=>a._priv),sum=l=>l.reduce((s,a)=>s+num(a.balance),0);
+ const r=a=>row('accounts',a,a.title,`${esc(a.kind||'')}${a.bank?' · '+esc(a.bank):''} · ${esc(nm(a.owner||'alle'))}${a.asOf?' · Stand '+esc(fd(a.asOf)):''}`,`<span class="amt">${money(a.balance)}</span>`,a._priv?null:a.owner);
+ return `<div class="note">Kontostände tragt ihr selbst ein – die App verbindet sich mit keiner Bank. Keine IBAN, PIN oder Zugangsdaten eintragen.</div>`
+ +card('Gemeinsame Konten',`<div class="big">${money(sum(sh))}</div>`+(sh.length?sh.map(r).join(''):empty('Gemeinschaftskonto, Tagesgeld für Rücklagen, Haushaltskasse …')))
+ +(PKEY?card('🔒 Nur für dich',`<div class="big">${money(sum(pv))}</div>`+(pv.length?pv.map(r).join(''):empty('Noch nichts Privates.'))):privHint())
+ +`<button class="btn fab" data-new="accounts">+ Konto</button>`};
+
+V.anschaffungen=()=>{const tot=S.assets.reduce((s,a)=>s+num(a.value||a.price),0),own={};for(const a of S.assets){const c=a.contrib||{},t=Object.values(c).reduce((s,v)=>s+num(v),0);if(t>0)for(const[k,v]of Object.entries(c))own[k]=(own[k]||0)+num(a.value||a.price)*num(v)/t}
+ return card('Gemeinsame Anschaffungen',`<div class="big">${money(tot)}</div><p class="mute">Zeitwert bzw. Kaufpreis · wem gehört wie viel (nach Beiträgen)</p><dl class="facts">${adults().map(a=>`<dt>${esc(a.name)}</dt><dd>${money(own[a.id]||0)}</dd>`).join('')}</dl>`)
+ +card('Dinge',S.assets.length?[...S.assets].sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(a=>{const w=daysTo(a.warranty);return row('assets',a,a.title,`${a.date?esc(fd(a.date))+' · ':''}${money(a.price)}${a.warranty?' · Garantie bis '+esc(fd(a.warranty)):''}`,w!=null&&w>=0&&w<=30?pill(w):'',null)}).join(''):empty('Sofa, Waschmaschine, Fahrrad-Anhänger … mit Rechnung als Foto und wer wie viel bezahlt hat.'))
+ +`<button class="btn fab" data-new="assets">+ Anschaffung</button>`};
+
+V.fahrzeuge=()=>{const y=String(new Date().getFullYear());
+ return (S.vehicles.length?S.vehicles.map(v=>{const cost=S.expenses.filter(e=>e.veh===v.id&&String(e.date).startsWith(y)).reduce((s,e)=>s+num(e.amount),0);
+  const due=[['tuev','TÜV'],['service','Inspektion'],['tires','Reifen']].map(([k,l])=>{const d=daysTo(v[k]);return d==null?'':`<span class="pill${d<=30?' w':''}">${l} ${esc(fd(v[k]))}</span>`}).join(' ');
+  return `<div class="card" data-open="vehicles:${esc(v.id)}" style="cursor:pointer"><h2>${esc(v.title)} <span class="mute">${esc(v.plate||'')}</span></h2><p style="margin:0 0 8px">${due||'<span class="mute">Keine Termine eingetragen</span>'}</p><dl class="facts"><dt>Kosten ${y}</dt><dd>${money(cost)}</dd>${v.km?`<dt>Kilometer</dt><dd>${esc(v.km)}</dd>`:''}<dt>Fahrer/in</dt><dd>${esc(nm(v.owner||'alle'))}</dd></dl></div>`}).join(''):card('Fahrzeuge',empty('Auto, Motorrad, Lastenrad … mit TÜV, Inspektion, Reifenwechsel. Tanken und Werkstatt tragt ihr als Ausgabe ein und wählt das Fahrzeug aus.')))
+ +`<button class="btn fab" data-new="vehicles">+ Fahrzeug</button>`};
+
+V.geschaefte=()=>{const b=S.biz.find(x=>x.id===sub.biz)||S.biz[0];
+ if(!b)return card('Geschäfte & Firmen',empty('Laden, Selbstständigkeit, Verein, Vermietung … Ausgaben, Einnahmen, Verträge, Termine und Dokumente lassen sich einem Geschäft zuordnen und laufen dann nicht in eure Haushaltsabrechnung.'))+`<button class="btn fab" data-new="biz">+ Geschäft</button>`;
+ const m=sub.month||curMonth(),ex=S.expenses.filter(e=>e.biz===b.id),inc=S.income.filter(i=>i.biz===b.id),om=ex.filter(e=>inMonth(e.date,m)),im=inc.filter(i=>inMonth(i.date,m));
+ const reimb=ex.filter(e=>e.reimb&&!e.reimbDone),ctr=S.contracts.filter(c=>c.biz===b.id),docs=S.docs.filter(d=>d.biz===b.id);
+ return (S.biz.length>1?`<div class="seg">${S.biz.map(x=>`<button data-bz="${esc(x.id)}" class="${x.id===b.id?'on':''}">${esc(x.title)}</button>`).join('')}</div>`:'')
+ +card(esc(b.title),`<dl class="facts"><dt>Einnahmen ${esc(m)}</dt><dd>${money(im.reduce((s,i)=>s+num(i.amount),0))}</dd><dt>Ausgaben ${esc(m)}</dt><dd>${money(om.reduce((s,e)=>s+num(e.amount),0))}</dd><dt>Fixkosten</dt><dd>${money(ctr.reduce((s,c)=>s+monthly(c),0))} / Monat</dd>${(()=>{const v={};for(const e of om)for(const[p,a]of Object.entries(e.vat||{}))v[p]=(v[p]||0)+num(a);return Object.keys(v).length?`<dt>Vorsteuer (erkannt)</dt><dd>${Object.entries(v).map(([p,a])=>p+' %: '+money(a)).join(' · ')}</dd>`:''})()}</dl><div class="acts"><button class="btn ghost sm" data-open="biz:${esc(b.id)}">Details</button><button class="btn ghost sm" data-new="income" data-pre-biz="${esc(b.id)}">+ Einnahme</button></div>`)
+ +(reimb.length?card('Offene Auslagen (Firma muss erstatten)',reimb.map(e=>`<div class="row">${dot(e.paidBy)}<div class="t"><b>${esc(e.title)}</b><span>${esc(nm(e.paidBy))} · ${esc(fd(e.date))}</span></div><button class="btn sm" data-reimb="${esc(e.id)}">Erstattet</button></div>`).join('')):'')
+ +card('Belege & Ausgaben',om.length?om.map(expRow).join(''):empty('Keine Ausgaben in diesem Monat.'))
+ +(ctr.length?card('Verträge',ctr.map(c=>row('contracts',c,c.title,money(c.cost)+' '+esc(IV[c.interval]||''),'',null)).join('')):'')
+ +(docs.length?card('Dokumente',docs.map(d=>row('docs',d,d.title,esc(d.kind||''),'',null)).join('')):'')
+ +scanFab(b.id)+`<button class="btn fab" data-new="expenses" data-pre-biz="${esc(b.id)}">+ Beleg</button>`};
+
+const PETF=[['species','Tierart'],['birth','Geburtstag','date'],['breed','Rasse / Besonderheiten'],['chip','Chipnummer'],['vet','Tierarzt (Name, Adresse)'],['vetTel','Tierarzt Telefon','tel'],['emergency','Tierklinik / Notdienst','area'],['food','Futter: was, wie viel, wann','area'],['meds','Medikamente & Allergien','area'],['vacc','Nächste Impfung','date'],['worm','Nächste Wurmkur / Zeckenschutz','date'],['ins','Versicherung'],['sitters','Betreuungspersonen & Telefonnummern','area'],['alone','Wie lange kann es allein bleiben? Was hilft?','area'],['notes','Sonstiges','area']];
+V.tiere=()=>{if(!S.pets.length)return card('Haustiere',empty('Noch kein Tier angelegt.'))+`<button class="btn fab" data-new="pets">+ Tier</button>`;
+ const p=S.pets.find(x=>x.id===sub.pet)||S.pets[0];
+ const tabs=(S.pets.length>1?`<div class="seg">${S.pets.map(x=>`<button data-pt="${esc(x.id)}" class="${x.id===p.id?'on':''}">${esc(x.name)}</button>`).join('')}</div>`:'')+`<div class="seg"><button data-pts="s" class="${sub.pt==='s'?'on':''}">Steckbrief</button><button data-pts="t" class="${sub.pt==='t'?'on':''}">Tagebuch</button></div>`;
+ if(sub.pt==='t'){const L=S.petLog.filter(x=>x.pet===p.id).sort((a,b)=>(String(b.date)+String(b.time)).localeCompare(String(a.date)+String(a.time))),w=L.filter(x=>x.type==='gewicht'&&num(x.value)).slice(0,10).reverse(),wm=Math.max(1,...w.map(x=>num(x.value)));
+  let last='',h='';for(const x of L.slice(0,60)){if(x.date!==last){h+=`<div class="dayhead">${esc(fdl(pd(x.date)))}</div>`;last=x.date}h+=row('petLog',x,(PLT[x.type]||['',''])[0]+' '+(PLT[x.type]||['','Eintrag'])[1]+(num(x.value)?' · '+String(x.value).replace('.',',')+(x.type==='gewicht'?' kg':' Min.'):''),esc(x.time||'')+' · '+esc(nm(x.by))+(x.text?' · '+esc(x.text):''),'',x.by)}
+  return tabs+card('Schnell eintragen',`<div class="acts" style="margin:0">${Object.entries(PLT).map(([k,[i,l]])=>`<button class="btn ghost sm" data-plq="${esc(p.id)}:${k}">${i} ${esc(l)}</button>`).join('')}</div>`)
+  +(w.length?card('Gewicht',w.map(x=>`<div class="hb"><span>${esc(fd(x.date))}</span><div class="bar"><i style="width:${num(x.value)/wm*100}%"></i></div><b>${esc(String(x.value).replace('.',','))} kg</b></div>`).join('')):'')
+  +card('Tagebuch',h||empty('Noch keine Einträge.'))}
+ return tabs+`<div class="note">Speichert, sobald du ein Feld verlässt.</div>`+card(esc(p.name),`<div class="form"><label class="fld"><span>Name</span><input id="pf_name" data-pf="name" value="${esc(p.name||'')}"></label>${PETF.map(([k,l,t])=>`<label class="fld"><span>${esc(l)}</span>${t==='area'?`<textarea id="pf_${k}" data-pf="${k}" rows="3">${esc(p[k]||'')}</textarea>`:`<input id="pf_${k}" data-pf="${k}" type="${t||'text'}" value="${esc(p[k]||'')}">`}</label>`).join('')}<label class="chk"><input type="checkbox" id="pf_care" data-pfc="care"${p.care!==false?' checked':''}> Darf nicht allein bleiben (Warnung im Kalender)</label></div>
+ <h3 style="margin-top:16px">Fotos & Dokumente (Impfpass, Versicherung)</h3><div class="ph">${phHTML(p.photos||[],true)}</div>${upBtns(true)}<div class="acts"><button class="btn ghost sm" data-delpet="${esc(p.id)}">Tier entfernen</button></div>`)
+ +`<button class="btn fab" data-new="pets">+ Tier</button>`};
+
+V.essen=()=>{
+ const t=today(),mon=new Date(t);mon.setDate(t.getDate()-((t.getDay()+6)%7)+7*sub.week);const days=[...Array(7)].map((_,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);return d});
+ const lab=days[0].toLocaleDateString('de-DE',{day:'numeric',month:'short'})+' – '+days[6].toLocaleDateString('de-DE',{day:'numeric',month:'short'});
+ return `<div class="mnav"><button data-wk="-1" aria-label="Vorwoche">‹</button><b>${esc(sub.week===0?'Diese Woche':lab)}</b><button data-wk="1" aria-label="Nächste Woche">›</button></div>
+ <div class="card">${days.map(d=>{const k=ymd(d),ms=S.meals.filter(x=>x.date===k).sort((a,b)=>Object.keys(SLOT).indexOf(a.slot)-Object.keys(SLOT).indexOf(b.slot));
+  return `<div class="dayhead"${k===ymd(t)?' style="color:var(--coral)"':''}>${esc(fdl(d))}</div>${ms.map(x=>row('meals',x,x.title,esc(SLOT[x.slot]||'')+(x.cook?' · kocht: '+esc(nm(x.cook)):'')+(x.ingredients?' · '+esc(x.ingredients):''),'',x.cook)).join('')}<button class="btn ghost sm" data-meal="${k}" style="margin-top:6px">+ Essen</button>`}).join('')}</div>
+ ${mod('shopping')?card('Einkaufen',`<p class="mute">Übernimmt alle Zutaten dieser Woche auf die Einkaufsliste, ohne Doppelte.</p><button class="btn" data-meal2shop="${ymd(days[0])}">Zutaten auf die Einkaufsliste</button>`):''}`};
+
+V.dokumente=()=>{const g=DOCK.map(k=>[k,S.docs.filter(x=>(x.kind||'Sonstiges')===k)]).filter(([,l])=>l.length);
+ return `<div class="note">Ausweise, Versicherungskarten, Impfpässe, Mietvertrag, Garantien … als Foto oder PDF – verschlüsselt. <b>Alle Dokumente werden automatisch auf dem Handy gespeichert</b> und sind auch ohne Internet da.</div><a class="btn" href="#notfall" style="margin:8px 0">🆘 Notfall-Ansicht</a>`
+ +(g.length?g.map(([k,l])=>card(esc(k),l.map(x=>{const n=daysTo(x.expires);return row('docs',x,x.title,(x.owner?esc(nm(x.owner)):'')+(x.expires?' · gültig bis '+esc(fd(x.expires)):''),n!=null&&n<=(+x.remind||30)?pill(n):'',x.owner)}).join(''))).join(''):card('Dokumente',empty('Noch keine Dokumente.')))
+ +`<button class="btn fab" data-new="docs">+ Dokument</button>`};
+
+V.haushalt=()=>{const ms=members(),wk=true;
+ return card('Wer gehört dazu',`<p class="mute">Der Schlüssel bestimmt, wie gemeinsame Kosten aufgeteilt werden (nur Erwachsene). Kinder und Tiere können Termine, Pflichten und Kosten zugeordnet bekommen.</p>
+ ${ms.filter(m=>!m.left).map(m=>`<div class="mrow" data-mid="${esc(m.id)}"><span class="dot" style="background:${colorOf(m.id)}"></span><input class="inl" data-mf="name" value="${esc(m.name)}" aria-label="Name">
+  <select class="inl" data-mf="kind" aria-label="Rolle"><option value="adult"${m.kind!=='child'?' selected':''}>Erwachsen</option><option value="child"${m.kind==='child'?' selected':''}>Kind</option></select>
+  ${m.kind==='child'?`<label class="chip"><input type="checkbox" data-mf="care"${m.care!==false?' checked':''}> braucht Betreuung</label>`:`<label class="mini">Anteil %<input class="inl" data-mf="share" inputmode="decimal" value="${esc(m.share??'')}"></label><label class="mini">Rücklage €/Mon.<input class="inl" data-mf="dep" inputmode="decimal" value="${esc(m.dep??'')}"></label><label class="mini">Kalender-Nr.<select class="inl" data-mf="ics"><option value="">–</option>${[1,2,3,4,5,6].map(i=>`<option${String(m.ics)===String(i)?' selected':''}>${i}</option>`).join('')}</select></label>`}
+  ${m.id!==me?`<button class="x" data-rmm="${esc(m.id)}" aria-label="Entfernen">×</button>`:''}</div>`).join('')}
+ <div class="acts"><button class="btn ghost sm" data-addm="adult">+ Erwachsene Person</button><button class="btn ghost sm" data-addm="child">+ Kind</button>${mod('pets')?'<button class="btn ghost sm" data-new="pets">+ Tier</button>':''}</div>
+ ${ms.some(m=>m.left)?`<p class="mute">Ausgezogen: ${ms.filter(m=>m.left).map(m=>esc(m.name)+' ('+esc(fd(m.left))+')').join(', ')}</p>`:''}
+ <p>Auf diesem Gerät bist du <b>${esc(nm(me))}</b>. <button class="btn ghost sm" data-whoami>Ändern</button></p>
+ <div class="acts"><a class="btn ghost sm" href="#trennung">Jemand zieht aus / Trennung …</a></div>`)
+ +card('🆘 Notfall-Infos',`<p class="mute">Erscheint unter Notfall und ist immer offline verfügbar.</p><textarea class="inl" id="hh_emerg" data-hhd2="emerg" rows="6" style="width:100%" placeholder="Notfallkontakte, Hausarzt, Kinderarzt, Tierarzt, Versicherungsnummern, Allergien, Ersatzschlüssel bei …">${esc(H().emerg||'')}</textarea>`)
+ +card('Module',`<p class="mute">Schaltet ein, was ihr braucht. Ausgeschaltete Bereiche verschwinden, die Daten bleiben erhalten.</p>${Object.keys(DEFMOD).map(k=>`<label class="chk"><input type="checkbox" data-mod="${k}"${mod(k)?' checked':''}> ${esc(MODN[k])}</label>`).join('')}`)
+ +card('🔒 Mein privater Bereich',PKEY?`<p>Offen. Private Kredite und Konten sind mit deinem eigenen Passwort verschlüsselt – die anderen können sie nicht lesen, auch nicht mit dem Haushalts-Passwort.</p><div class="acts"><button class="btn ghost" data-privclose>Schließen & vom Gerät entfernen</button></div>`
+  :`<p class="mute">Für Dinge, die nur dich etwas angehen (eigene Schulden, eigenes Konto). Eigenes Passwort, mind. 12 Zeichen. Vergessen = Daten weg.</p><div class="form"><label class="fld half"><span>Passwort</span><input id="pv_pw" type="password" autocomplete="off"></label><label class="fld half"><span>Wiederholen (nur beim Anlegen)</span><input id="pv_pw2" type="password" autocomplete="off"></label><label class="chk"><input type="checkbox" id="pv_keep" checked> Auf diesem Gerät geöffnet lassen</label></div><div class="acts"><button class="btn" data-privopen>Öffnen</button><button class="btn ghost" data-privnew>Neu anlegen</button></div><p id="pv_msg" style="color:var(--coral);font-weight:600"></p>`)
+ +card('Datenschutz',`<p>Alles wird auf dem Handy verschlüsselt (AES-256-GCM, Schlüssel per Argon2id), bevor es in euer privates GitHub-Repo <b>${esc(CFG?.repo||'')}</b> geht. Auf den Handys liegt zusätzlich eine verschlüsselte Kopie für unterwegs. GitHub und Anthropic sehen nur unlesbare Daten.</p><p class="mute">Keine Werbung, keine Tracker, keine fremden Server. Letzter Abgleich: ${lastSync?esc(new Date(lastSync).toLocaleTimeString('de-DE')):'noch keiner'}.</p>`)
+ +card('Sicherheit',`<p class="mute">Gerätesperre: <b>${esc(VAULT?.mode==='prf'?'Face ID / Fingerabdruck':VAULT?.mode==='pin'?'PIN':'keine')}</b>. Sperrt sich nach 10 Minuten im Hintergrund.</p>
+ <h3 style="margin-top:14px">Zugangsschlüssel erneuern</h3><div class="cmf"><input id="nt_tok" type="password" autocomplete="off" placeholder="github_pat_…" class="inl" style="flex:1"><button class="btn" data-newtok>Speichern</button></div>
+ <h3 style="margin-top:18px">Haushalts-Passwort ändern</h3><p class="mute">Verschlüsselt alles neu. Die anderen Geräte müssen sich danach neu verbinden.</p>
+ <div class="form"><label class="fld half"><span>Neues Passwort</span><input id="rk_pw" type="password" autocomplete="new-password"></label><label class="fld half"><span>Wiederholen</span><input id="rk_pw2" type="password" autocomplete="new-password"></label></div>
+ <div class="acts"><button class="btn ghost" data-rekey>Passwort ändern</button></div><p id="rk_msg" class="mute"></p>`)
+ +card('Sicherung',`<p class="mute">Alle gemeinsamen Einträge (ohne Fotos) als lesbare JSON-Datei.</p><button class="btn ghost" data-export>Sicherung herunterladen</button>`)
+ +card('Dieses Gerät',`<p class="mute">Entfernt alle Schlüssel von diesem Gerät. Die Daten im Repo bleiben.</p><button class="btn del" data-logout>Auf diesem Gerät abmelden</button>`)};
+
+/* ---------- Einrichtung ---------- */
+let setupRows=[{kind:'adult',name:''},{kind:'adult',name:''}],setupPets=[{name:'',species:'Hund'}];
+function setupHTML(){return card('Wer wohnt hier?',`<p>Einmal einrichten – alle anderen sehen es dann mit. Du kannst später jederzeit Personen, Kinder und Tiere ergänzen.</p>
+ <div id="su_rows">${setupRows.map((r,i)=>`<div class="mrow"><input class="inl" data-su="${i}" placeholder="${i===0?'Dein Name':r.kind==='child'?'Name des Kindes':'Name'}" value="${esc(r.name)}"><span class="mute">${i===0?'du':r.kind==='child'?'Kind':'Erwachsen'}</span>${i>0?`<button class="x" data-surm="${i}" aria-label="Entfernen">×</button>`:''}</div>`).join('')}</div>
+ <div class="acts"><button class="btn ghost sm" data-suadd="adult">+ Erwachsene Person</button><button class="btn ghost sm" data-suadd="child">+ Kind</button></div>
+ <h3 style="margin-top:16px">Haustiere</h3><div id="su_pets">${setupPets.map((p,i)=>`<div class="mrow"><input class="inl" data-sup="${i}" placeholder="Name" value="${esc(p.name)}"><input class="inl" data-sups="${i}" placeholder="Tierart" value="${esc(p.species)}" style="max-width:9em"><button class="x" data-suprm="${i}" aria-label="Entfernen">×</button></div>`).join('')}</div>
+ <div class="acts"><button class="btn ghost sm" data-supadd>+ Tier</button></div>
+ <div class="acts"><button class="btn" data-setup>Los geht's</button></div>`)}
+function whoHTML(){return card('Wer bist du?',`<p class="mute">Damit Ausgaben, Pflichten und Kommentare richtig zugeordnet werden.</p><div class="acts">${members().filter(m=>!m.left).map(m=>`<button class="btn" data-iam="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>`)}
+
+function connectHTML(){return `<div class="card"><h2>Mit euren Daten verbinden</h2>
+ <p class="mute">Die Daten liegen verschlüsselt in eurem privaten GitHub-Repo. Die Anleitung steht in der README des App-Repos.</p>
+ <form class="form" id="cnf">
+ <label class="fld"><span>Daten-Repo (privat)</span><input id="cn_repo" value="${esc(new URLSearchParams(location.search).get('repo')||'LukDe/zuhause-daten')}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+ <label class="fld"><span>GitHub-Zugangsschlüssel (Fine-grained Token)</span><input id="cn_tok" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+ <label class="fld"><span>Haushalts-Passwort</span><input id="cn_pw" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+ <div class="acts hide" id="cn_gen" style="margin:0"><button type="button" class="btn ghost sm" data-genpw>Sicheres Passwort vorschlagen</button></div>
+ <label class="fld${newMode?'':' hide'}" id="cn_pw2w"><span>Haushalts-Passwort wiederholen</span><input id="cn_pw2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+ </form><div class="note${newMode?'':' hide'}" id="cn_newnote">Neuer Haushalt: Dieses Passwort verschlüsselt alles. Ohne Passwort sind die Daten verloren – bitte sicher aufschreiben (z. B. im Passwort-Manager).</div>
+ <p id="cn_msg" style="color:var(--coral);font-weight:600"></p><div class="acts"><button class="btn" data-connect>Verbinden</button></div></div>`}
+async function connect(){
+ const msg=t=>{$('#cn_msg').textContent=t};
+ const repo=$('#cn_repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,''),token=$('#cn_tok').value.trim(),pass=$('#cn_pw').value;
+ if(!/^[\w.-]+\/[\w.-]+$/.test(repo))return msg('Repo bitte als „Name/Repo“ angeben.');
+ if(!token)return msg('Bitte den Zugangsschlüssel einfügen.');
+ if(!/^github_pat_/.test(token))return msg('Bitte einen „Fine-grained“-Zugangsschlüssel verwenden (beginnt mit github_pat_), der nur dieses eine Repo darf.');
+ msg('Verbinde …');CFG={repo,token};
+ let info;try{info=await gh('')}catch(e){CFG=null;return msg(e.status===401?'Zugangsschlüssel ungültig oder abgelaufen.':e.status===404||e.status===403?'Repo nicht gefunden oder der Schlüssel hat keinen Zugriff darauf.':'Keine Verbindung zu GitHub.')}
+ if(!info.private){CFG=null;return msg('Dieses Repo ist öffentlich. Eure Daten gehören nur in ein privates Repo.')}
+ BR=info.default_branch||'main';CFG.branch=BR;
+ let tree;try{tree=await gh('/git/trees/'+BR+'?recursive=1')}catch(e){CFG=null;return msg(e.status===409?'Das Repo ist leer. Bitte eine README-Datei anlegen (beim Erstellen „Add a README file“ anhaken).':'Repo konnte nicht gelesen werden.')}
+ const saltSha=tree.tree.find(x=>x.path==='salt.json')?.sha;
+ try{if(saltSha){msg('Prüfe Passwort … (dauert ein paar Sekunden)');const j=JSON.parse(td.decode(await blob(saltSha)));
+   if(j.kdf!=='argon2id'){CFG=null;return msg('Unbekanntes Datenformat.')}
+   RAW=await argon(pass,unb64(j.salt),64,{m:j.m,t:j.t,p:j.p});await useRaw(RAW);
+   try{if(td.decode(await dec(unb64(j.check),'check'))!=='zuhause-ok')throw 0}catch{KEY=MAC=null;RAW=null;CFG=null;return msg('Falsches Haushalts-Passwort.')}
+   CFG.saltSha=saltSha}
+  else{if(!newMode){newMode=true;$('#cn_pw2w').classList.remove('hide');$('#cn_newnote').classList.remove('hide');$('#cn_gen').classList.remove('hide');return msg('Hier ist noch kein Haushalt. Passwort wiederholen, um einen neuen anzulegen.')}
+   if(pass.length<14)return msg('Das Haushalts-Passwort braucht mindestens 14 Zeichen. Tipp: „Vorschlag erzeugen“.');
+   if(pass!==$('#cn_pw2').value)return msg('Die Passwörter stimmen nicht überein.');
+   msg('Lege Haushalt an …');const salt=crypto.getRandomValues(new Uint8Array(16));RAW=await argon(pass,salt,64);await useRaw(RAW);
+   const r=await putFile('salt.json',te.encode(JSON.stringify({v:2,kdf:'argon2id',m:ARGON.m,t:ARGON.t,p:ARGON.p,cipher:'AES-256-GCM',salt:b64(salt),check:b64(await enc(te.encode('zuhause-ok'),'check'))},null,1)));CFG.saltSha=r.content.sha}
+ }catch(e){KEY=MAC=null;RAW=null;CFG=null;return msg(e.message==='argon2'?'Verschlüsselungsmodul fehlt – Seite neu laden.':'Einrichtung fehlgeschlagen. Hat der Schlüssel Schreibrechte (Contents: Read and write)?')}
+ newMode=false;await saveCfg();phase='lockset';render()}
+function lockHTML(){return `<div class="card"><h2>Dieses Gerät sperren</h2>
+ <p>Wie soll die App auf diesem Handy geöffnet werden? Der Schlüssel zu euren Daten liegt dann nur verschlüsselt auf dem Gerät.</p>
+ <div class="acts"><button class="btn" data-lock="prf" id="lk_prf">Face ID / Fingerabdruck</button></div>
+ <p class="mute" id="lk_prfno"></p>
+ <div class="form" style="margin-top:14px"><label class="fld half"><span>PIN (mind. 6 Ziffern, besser 8)</span><input id="lk_pin" type="password" inputmode="numeric" autocomplete="new-password"></label><label class="fld half"><span>PIN wiederholen</span><input id="lk_pin2" type="password" inputmode="numeric" autocomplete="new-password"></label></div>
+ <div class="acts"><button class="btn ghost" data-lock="pin">Mit PIN sperren</button></div>
+ <p style="margin-top:18px"><button class="btn ghost sm" data-lock="plain">Ohne Sperre (nicht empfohlen)</button></p>
+ <p id="lk_msg" style="color:var(--coral);font-weight:600"></p></div>`}
+function unlockHTML(){const p=VAULT?.mode==='prf';return `<div class="card"><h2>Entsperren</h2>
+ ${p?'<div class="acts"><button class="btn" data-unlock="prf">Mit Face ID / Fingerabdruck öffnen</button></div>':`<div class="form"><label class="fld"><span>PIN</span><input id="ul_pin" type="password" inputmode="numeric" autocomplete="current-password"></label></div><div class="acts"><button class="btn" data-unlock="pin">Öffnen</button></div>`}
+ <p id="ul_msg" style="color:var(--coral);font-weight:600"></p>
+ <p class="mute" style="margin-top:20px">Zugang verloren? <button class="btn ghost sm" data-reset>Gerät zurücksetzen</button> – danach mit Zugangsschlüssel und Haushalts-Passwort neu verbinden. Eure Daten bleiben erhalten.</p></div>`}
+function rekeyedHTML(){return `<div class="card"><h2>Neu verbinden</h2><p>Das Haushalts-Passwort wurde geändert. Bitte dieses Gerät mit dem neuen Passwort neu verbinden.</p><div class="acts"><button class="btn" data-reset>Neu verbinden</button></div></div>`}
+async function doLock(mode){const msg=t=>{$('#lk_msg').textContent=t};
+ try{if(mode==='prf'){const{key,extra}=await prfRegister();await seal('prf',key,extra)}
+  else if(mode==='pin'){const p=$('#lk_pin').value;if(!/^\d{6,}$/.test(p))return msg('Die PIN braucht mindestens 6 Ziffern.');if(p!==$('#lk_pin2').value)return msg('Die PINs stimmen nicht überein.');
+   msg('Sichere …');const salt=crypto.getRandomValues(new Uint8Array(16));const w=await crypto.subtle.importKey('raw',await argon(p,salt,32),'AES-GCM',false,['encrypt','decrypt']);await seal('pin',w,{pinSalt:salt})}
+  else await seal('plain')}
+ catch(e){return msg(mode==='prf'?'Face ID / Fingerabdruck geht auf diesem Gerät bzw. in diesem Browser nicht. Bitte PIN verwenden.':'Das hat nicht geklappt. Bitte erneut versuchen.')}
+ phase='app';DATA={};SHA={};await sync();startPolling();location.hash='start';route()}
+async function doUnlock(mode){const msg=t=>{const e=$('#ul_msg');if(e)e.textContent=t};
+ try{if(mode==='prf')await openVault(await prfSecret(VAULT.credId,VAULT.prfSalt));
+  else{const p=$('#ul_pin').value;msg('Prüfe …');await openVault(await crypto.subtle.importKey('raw',await argon(p,VAULT.pinSalt,32),'AES-GCM',false,['encrypt','decrypt']))}}
+ catch(e){if(mode==='pin'){VAULT.fails=(VAULT.fails||0)+1;if(VAULT.fails>=10){await idb.clear();location.reload();return}await idb.set('vault',VAULT);return msg(`Falsche PIN. Noch ${10-VAULT.fails} Versuche, dann wird das Gerät zurückgesetzt.`)}return msg('Nicht entsperrt.')}
+ if(VAULT.fails){VAULT.fails=0;await idb.set('vault',VAULT)}
+ phase='app';await startApp()}
+async function rekey(){const msg=t=>{$('#rk_msg').textContent=t};const p=$('#rk_pw').value;
+ if(p.length<14)return msg('Mindestens 14 Zeichen.');if(p!==$('#rk_pw2').value)return msg('Die Passwörter stimmen nicht überein.');
+ msg('Hole aktuelle Daten …');await sync();if(syncErr)return msg('Keine Verbindung – bitte später nochmal.');
+ const oK=KEY,oM=MAC,olds=[];for(const c of ALL){const p0=await pname('data/'+c);if(FILES[p0])olds.push([p0,FILES[p0]])}
+ const files=Object.keys(FILES).filter(x=>x.startsWith('f/'));
+ msg('Erzeuge neuen Schlüssel …');const salt=crypto.getRandomValues(new Uint8Array(16)),raw=await argon(p,salt,64);
+ const nK=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);
+ try{let i=0;for(const f of files){msg(`Verschlüssele Fotos neu … ${++i}/${files.length}`);const id=f.slice(2,-4);let pl;try{pl=await dec(await blob(FILES[f],true),'files/'+id,oK)}catch{continue}const r=await putFile(f,await enc(pl,'files/'+id,nK),'',FILES[f]);FILES[f]=r.content.sha}
+  if(FILES['privkey.bin']){const pl=await dec(await blob(FILES['privkey.bin'],true),'privkey',oK);const r=await putFile('privkey.bin',await enc(pl,'privkey',nK),'',FILES['privkey.bin']);FILES['privkey.bin']=r.content.sha}
+  RAW=raw;await useRaw(raw);SHA={};
+  for(const c of ALL)if(DATA[c]){msg('Verschlüssele Daten neu …');await doSave(c)}
+  if(PRAW)await idb.set('praw',await enc(PRAW,'praw'));
+  const r=await putFile('salt.json',te.encode(JSON.stringify({v:2,kdf:'argon2id',m:ARGON.m,t:ARGON.t,p:ARGON.p,cipher:'AES-256-GCM',salt:b64(salt),check:b64(await enc(te.encode('zuhause-ok'),'check'))},null,1)),'',FILES['salt.json']);CFG.saltSha=r.content.sha;FILES['salt.json']=r.content.sha;await saveCfg();
+  for(const[p0,sh]of olds){try{await gh('/contents/'+p0,{method:'DELETE',body:JSON.stringify({message:'Update',sha:sh,branch:BR})})}catch{}}
+  await idb.set('vault',null);phase='lockset';render();toast('Passwort geändert. Bitte dieses Gerät neu sperren; die anderen Geräte müssen sich neu verbinden.')}
+ catch(e){KEY=oK;MAC=oM;msg('Abgebrochen – es wurde nichts Altes gelöscht. Bitte erneut versuchen.')}}
+
+/* ================= Render ================= */
+const T={start:'',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',trennung:'Auszug & Trennung',willkommen:'Willkommen'};
+const SUBV=['import','notfall','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
+function header(){
+ $('#htitle').textContent=KEY&&S.hh&&me?(view==='start'?'Hallo '+nm(me):T[view]||'Zuhause'):'Zuhause';
+ $('#hsub').textContent=S.hh?hhName().toLowerCase()+(syncErr?' · '+(syncErr==='offline'?'offline':'⚠ '+syncErr):''):'zuhause';
+ pendingCount().then(n=>{const e=$('#hsub');if(e&&n&&S.hh)e.textContent=hhName().toLowerCase()+' · '+(syncErr==='offline'?'offline · ':'')+n+' wartet auf Übertragung'}).catch(()=>{});
+ const gs=S.hh?gaps(today(),14):[];
+ $('#hline').textContent=!S.hh||!KEY?'Verschlüsselt, privat, ohne App Store.':view==='start'?balText()+(gs.length?` · ${gs.length}× wäre jemand allein`:''):view==='geld'?balText():view==='kalender'?(deps().length?(gs.length?`${gs.length} Betreuungslücke(n) in 14 Tagen`:'In den nächsten 14 Tagen ist alles abgedeckt'):''):'';
+ document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(SUBV.includes(view)&&a.dataset.v==='mehr')||(['kalender','pflichten'].includes(view)&&a.dataset.v==='planen')));
+ $('nav').classList.toggle('hide',!(KEY&&S.hh&&me&&phase==='app'))}
+function render(){
+ const m=$('#main'),ae=document.activeElement;let keep=null;
+ if(m.contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)){if(ae.hasAttribute('data-keep'))keep=ae.id;else{pending=true;return}}
+ pending=false;header();
+ if(phase==='unlock'){if(!$('#ul_msg'))m.innerHTML=unlockHTML();return}
+ if(phase==='lockset'){if(!$('#lk_msg')){m.innerHTML=lockHTML();prfAvail().then(ok=>{if(!ok){const b=$('#lk_prf');if(b)b.disabled=true;const n=$('#lk_prfno');if(n)n.textContent='Face ID / Fingerabdruck steht in diesem Browser nicht zur Verfügung.'}})}return}
+ if(phase==='rekeyed'){m.innerHTML=rekeyedHTML();return}
+ if(!KEY||!CFG){if($('#cnf')&&m.dataset.ob===OB.mode+OB.step)return;m.dataset.ob=OB.mode+OB.step;m.innerHTML=obHTML();return}
+ if(!loaded&&!S.hh){m.innerHTML='<div class="card"><p class="mute">Entschlüssele eure Daten …</p></div>';return}
+ if(!S.hh){m.innerHTML=setupHTML();return}
+ if(!me||!memberById(me)){m.innerHTML=whoHTML();return}
+ const v=V[view]&&(!{kredite:'loans',konten:'accounts',anschaffungen:'assets',fahrzeuge:'vehicles',geschaefte:'biz',tiere:'pets',essen:'meals',dokumente:'docs'}[view]||mod({kredite:'loans',konten:'accounts',anschaffungen:'assets',fahrzeuge:'vehicles',geschaefte:'biz',tiere:'pets',essen:'meals',dokumente:'docs'}[view]))?V[view]:V.start;
+ const ta=$('#chatin'),draft=ta?{v:ta.value,s:ta.selectionStart,f:document.activeElement===ta}:null;
+ m.innerHTML=v();
+ if(view==='chat'){const t2=$('#chatin');if(draft&&t2){t2.value=draft.v;if(draft.f){t2.focus();t2.setSelectionRange(draft.s,draft.s)}}chatAfterRender()}else chatBadge();
+ if(keep&&view!=='chat'){const e=document.getElementById(keep);if(e)e.focus()}}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!$('#main').contains(document.activeElement))render()},0));
+function route(){if(!$('#sheet').classList.contains('hide'))closeSheet();const ae=document.activeElement;if(ae&&$('#main').contains(ae)&&!ae.hasAttribute('data-keep'))ae.blur();pending=false;const h=location.hash.slice(1);view=V[h]?h:'start';render();scrollTo(0,0)}
+addEventListener('hashchange',route);
+
+/* ================= Formulare ================= */
+const SPLITO=()=>[['key','Nach Schlüssel ('+keyTxt()+')'],...adults().map(a=>[a.id,'Gehört nur '+a.name]),['custom','Eigene Aufteilung']];
+const FOR=()=>[['','Alle / Haushalt'],...ALLM(),...(mod('pets')?S.pets.map(p=>[p.id,p.name]):[])];
+const BIZF=()=>mod('biz')&&S.biz.length?[{k:'biz',l:'Gehört zu Geschäft',t:'select',o:[['','Nein, privat/Haushalt'],...S.biz.map(b=>[b.id,b.title])]}]:[];
+const CATF=()=>[{k:'cat',l:'Topf (Budget)',t:'select',o:[['','Kein Topf'],...S.budgets.map(b=>[b.id,b.name])]}];
+const PRIVF=col=>PCOLS.includes(col)?[{k:'priv',l:PKEY?'🔒 Privat – nur ich sehe das':'🔒 Privat (erst unter Haushalt → privater Bereich öffnen)',t:'check'}]:[];
+const SPEC={
+ expenses:()=>[{k:'amount',l:'Betrag in €',t:'num',half:1,r:1},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},{k:'title',l:'Wofür?',r:1,list:'dl_t'},
+  {k:'paidBy',l:'Bezahlt von',t:'select',o:[...A(),['konto','Gemeinsame Kasse']],d:me,half:1},{k:'split',l:'Aufteilung',t:'select',half:1,ifn:['paidBy','konto'],o:SPLITO(),d:'key'},
+  {k:'shares',l:'Anteile in %',t:'pct',o:A(),if:['split','custom']},...CATF(),{k:'for',l:'Für wen?',t:'select',o:FOR()},
+  ...(mod('vehicles')&&S.vehicles.length?[{k:'veh',l:'Fahrzeug',t:'select',o:[['','–'],...S.vehicles.map(v=>[v.id,v.title])]}]:[]),...BIZF(),
+  ...(mod('biz')&&S.biz.length?[{k:'reimb',l:'Privat ausgelegt – das Geschäft erstattet',t:'check'}]:[]),{k:'note',l:'Notiz',t:'area'}],
+ income:()=>[{k:'title',l:'Was?',d:'Einzahlung',r:1},{k:'amount',l:'Betrag in €',t:'num',half:1,r:1},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},
+  {k:'from',l:'Von',t:'select',o:[...A(),['extern','Sonstige (z. B. Kunde, Erstattung)']],d:me},{k:'cat',l:'In einen Topf (optional)',t:'select',o:[['','Allgemein'],...S.budgets.map(b=>[b.id,b.name])]},...BIZF(),{k:'note',l:'Notiz',t:'area'}],
+ recurring:()=>[{k:'title',l:'Bezeichnung',r:1},{k:'kind',l:'Art',t:'select',half:1,o:[['out','Ausgabe'],['in','Einzahlung']]},{k:'amount',l:'Betrag in €',t:'num',half:1,r:1},
+  {k:'day',l:'Am Tag des Monats',t:'num',half:1,d:1},{k:'every',l:'Rhythmus',t:'select',half:1,o:Object.entries(IV)},{k:'start',l:'Erste Buchung ab',t:'date',d:ymd(new Date())},
+  {k:'paidBy',l:'Bezahlt von',t:'select',o:[...A(),['konto','Gemeinsame Kasse']],d:me,if:['kind','out']},{k:'split',l:'Aufteilung',t:'select',o:SPLITO(),if:['kind','out'],ifn:['paidBy','konto']},{k:'shares',l:'Anteile in %',t:'pct',o:A(),if:['split','custom']},
+  {k:'from',l:'Von',t:'select',o:[...A(),['extern','Sonstige']],if:['kind','in']},...CATF(),...BIZF(),{k:'paused',l:'Pausiert',t:'check'}],
+ budgets:()=>[{k:'name',l:'Name des Topfs',r:1},{k:'monthly',l:'Betrag pro Monat in €',t:'num',r:1},{k:'roll',l:'Rest in den nächsten Monat mitnehmen (z. B. Urlaub)',t:'check'},{k:'note',l:'Notiz',t:'area'}],
+ events:()=>[{k:'title',l:'Was?',r:1},{k:'allday',l:'Ganztägig',t:'check'},{k:'d1',l:'Von',t:'date',half:1,d:ymd(new Date()),r:1},{k:'t1',l:'Uhrzeit',t:'time',half:1,d:'09:00',ifnot:'allday'},
+  {k:'d2',l:'Bis',t:'date',half:1},{k:'t2',l:'Uhrzeit',t:'time',half:1,d:'17:00',ifnot:'allday'},
+  {k:'away',l:'Wer ist nicht zuhause?',t:'multi',o:[...ALLM(),...(mod('pets')?S.pets.map(p=>[p.id,p.name]):[])]},
+  {k:'care',l:'Wer kümmert sich?',t:'care',o:deps().map(d=>[d.id,d.name]),who:[['','–'],...A(),['sitter','Jemand anderes (unten)']]},{k:'sitter',l:'Wer betreut? (Oma, Sitter, Kita …)'},...BIZF(),{k:'note',l:'Notiz',t:'area'}],
+ chores:()=>[{k:'title',l:'Was ist zu tun?',r:1},{k:'who',l:'Wer?',t:'select',half:1,o:[...ALLM(),['alle','Alle'],['wechsel','Abwechselnd']],d:me},
+  {k:'every',l:'Wiederholen',t:'select',half:1,o:[['0','Einmalig'],...Object.entries(EVERY)]},{k:'rot',l:'Abwechselnd zwischen',t:'multi',o:ALLM(),d:adults().map(a=>a.id),if:['who','wechsel']},
+  {k:'due',l:'Fällig am',t:'date',d:ymd(new Date())},...(mod('pets')&&S.pets.length?[{k:'pet',l:'Für ein Tier',t:'select',o:[['','–'],...S.pets.map(p=>[p.id,p.name])]}]:[]),{k:'note',l:'Notiz',t:'area'}],
+ goals:()=>[{k:'title',l:'Ziel',r:1},{k:'kind',l:'Art',t:'select',o:[['geld','Sparziel / Rücklage'],['vorhaben','Vorhaben']]},{k:'target',l:'Zielbetrag in €',t:'num',half:1,if:['kind','geld']},{k:'saved',l:'Schon gespart in €',t:'num',half:1,d:0,if:['kind','geld']},
+  {k:'pct',l:'Fortschritt in %',t:'num',d:0,if:['kind','vorhaben']},{k:'deadline',l:'Bis wann?',t:'date'},{k:'note',l:'Notiz / nächste Schritte',t:'area'}],
+ contracts:()=>[{k:'title',l:'Vertrag (z. B. Strom)',r:1},{k:'provider',l:'Anbieter'},{k:'cost',l:'Kosten in €',t:'num',half:1,r:1},{k:'interval',l:'pro',t:'select',half:1,o:Object.entries(IV)},
+  {k:'payer',l:'Wird abgebucht von',t:'select',o:[...A(),['jeder','Jeder zahlt selbst seinen Teil']],d:me},{k:'share',l:'Wen betrifft es?',t:'select',ifn:['payer','jeder'],o:SPLITO(),d:'key'},{k:'shares',l:'Anteile in %',t:'pct',o:A(),if:['share','custom']},
+  {k:'book',l:'Automatisch in die Abrechnung buchen',t:'check',ifn:['payer','jeder']},{k:'first',l:'Nächste/erste Abbuchung am',t:'date',if:['book','on']},...CATF(),...BIZF(),{k:'number',l:'Kunden- / Vertragsnummer'},
+  {k:'end',l:'Laufzeit endet am',t:'date',half:1},{k:'notice',l:'Kündigungsfrist in Wochen',t:'num',half:1,d:4},{k:'renew',l:'Verlängert sich automatisch um (Monate)',t:'num',d:12},{k:'note',l:'Notiz',t:'area'}],
+ loans:()=>[{k:'title',l:'Kredit / Abzahlung',r:1},{k:'lender',l:'Bei wem?'},...PRIVF('loans'),{k:'rest',l:'Restschuld in €',t:'num',half:1,r:1},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},
+  {k:'rate',l:'Rate in €',t:'num',half:1,r:1},{k:'interval',l:'pro',t:'select',half:1,o:Object.entries(IV)},{k:'interest',l:'Zinssatz % (optional)',t:'num'},
+  {k:'payer',l:'Wird abgebucht von',t:'select',o:A(),d:me,ifnot:'priv'},{k:'share',l:'Wen betrifft es?',t:'select',o:SPLITO(),d:'key',ifnot:'priv'},{k:'shares',l:'Anteile in %',t:'pct',o:A(),if:['share','custom']},
+  {k:'book',l:'Raten automatisch in die Abrechnung buchen',t:'check',ifnot:'priv'},{k:'first',l:'Nächste/erste Rate am',t:'date',if:['book','on']},...BIZF(),{k:'note',l:'Notiz',t:'area'}],
+ accounts:()=>[{k:'title',l:'Konto (z. B. Gemeinschaftskonto)',r:1},{k:'bank',l:'Bank (keine IBAN!)'},{k:'kind',l:'Art',t:'select',o:ACCK.map(k=>[k,k])},...PRIVF('accounts'),{k:'owner',l:'Gehört',t:'select',o:[['alle','Allen'],...A()],ifnot:'priv'},
+  {k:'balance',l:'Kontostand in €',t:'num',half:1},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},{k:'note',l:'Notiz',t:'area'}],
+ vehicles:()=>[{k:'title',l:'Fahrzeug (z. B. VW Golf)',r:1},{k:'plate',l:'Kennzeichen',half:1},{k:'km',l:'Kilometerstand',half:1},{k:'owner',l:'Fährt hauptsächlich',t:'select',o:[['alle','Alle'],...A()]},
+  {k:'tuev',l:'Nächster TÜV',t:'date',half:1},{k:'service',l:'Nächste Inspektion',t:'date',half:1},{k:'tires',l:'Nächster Reifenwechsel',t:'date',half:1},{k:'ins',l:'Versicherung',half:1},{k:'note',l:'Notiz',t:'area'}],
+ biz:()=>[{k:'title',l:'Name (z. B. Mein Laden)',r:1},{k:'kind',l:'Art (Laden, Selbstständig, Verein …)'},{k:'owners',l:'Wer ist beteiligt?',t:'multi',o:A()},{k:'note',l:'Notiz (Steuerberater, Ansprechpartner …)',t:'area'}],
+ assets:()=>[{k:'title',l:'Was?',r:1},{k:'date',l:'Gekauft am',t:'date',half:1},{k:'price',l:'Preis in €',t:'num',half:1},{k:'contrib',l:'Wer hat wie viel bezahlt (€)',t:'pct',o:A(),unit:'€'},
+  {k:'value',l:'Heutiger Wert in € (optional)',t:'num',half:1},{k:'warranty',l:'Garantie bis',t:'date',half:1},{k:'note',l:'Notiz',t:'area'}],
+ pets:()=>[{k:'name',l:'Name',r:1},{k:'species',l:'Tierart',d:'Hund'},{k:'care',l:'Darf nicht allein bleiben (Warnung im Kalender)',t:'check',d:true}],
+ petLog:()=>[{k:'pet',l:'Tier',t:'select',o:S.pets.map(p=>[p.id,p.name])},{k:'type',l:'Was?',t:'select',o:Object.entries(PLT).map(([k,[i,l]])=>[k,i+' '+l])},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},{k:'time',l:'Uhrzeit',t:'time',half:1,d:nowHM()},{k:'value',l:'Wert (kg bei Gewicht, Minuten bei Gassi)',t:'num'},{k:'text',l:'Notiz',t:'area'}],
+ meals:()=>[{k:'date',l:'Tag',t:'date',half:1,r:1,d:ymd(new Date())},{k:'slot',l:'Mahlzeit',t:'select',half:1,o:Object.entries(SLOT),d:'abend'},{k:'title',l:'Gericht',r:1},{k:'cook',l:'Wer kocht?',t:'select',o:[['','offen'],...ALLM(),['alle','Zusammen']]},{k:'ingredients',l:'Zutaten (mit Komma trennen)',t:'area'},{k:'note',l:'Rezept / Link / Notiz',t:'area'}],
+ docs:()=>[{k:'title',l:'Dokument',r:1},{k:'emerg',l:'📌 Notfall-Dokument (immer griffbereit, auch offline)',t:'check'},{k:'kind',l:'Bereich',t:'select',o:DOCK.map(k=>[k,k])},{k:'owner',l:'Gehört',t:'select',o:[['alle','Allen'],...ALLM(),...(mod('pets')?S.pets.map(p=>[p.id,p.name]):[])]},...BIZF(),{k:'expires',l:'Gültig bis / Garantie bis',t:'date',half:1},{k:'remind',l:'Erinnern (Tage vorher)',t:'num',half:1,d:30},{k:'note',l:'Notiz',t:'area'}]};
+const NEWT={expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',meals:'Essen planen',docs:'Neues Dokument'};
+const NOPH=['budgets','income','recurring','biz','pets','accounts'];
+function openForm(col,item,pre){
+ formCol=col;formItem=item||null;formSpec=SPEC[col]();formPhotos=[...(item?.photos||[])];formPriv=!!item?._priv;const v={...(pre||{}),...(item||{})};if(item?._priv)v.priv=true;
+ openSheet(`<h2>${item?'Bearbeiten':NEWT[col]}<button class="x" data-close aria-label="Schließen">×</button></h2>${col==='expenses'&&!item?`<label class="btn ghost sm" id="scanlab" style="margin-bottom:10px">📷 Bon auslesen <input type="file" accept="image/*" capture="environment" hidden data-scanform></label>`:''}<form class="form" id="frm">${formSpec.map(f=>field(f,v[f.k])).join('')}</form>
+ ${!NOPH.includes(col)?`<div class="ph" id="fph">${phHTML(formPhotos,true)}</div>${upBtns(['contracts','docs','loans','assets','vehicles'].includes(col))}`:''}
+ <div class="acts"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-close>Abbrechen</button></div>`);
+ if(col==='expenses'){const dl=document.createElement('datalist');dl.id='dl_t';dl.innerHTML=recentExp().map(r=>`<option value="${esc(r.title)}">`).join('');$('#frm').append(dl)}
+ applyIf();$('#frm').addEventListener('change',e=>{applyIf();if(e.target.id==='f_priv')formPriv=e.target.checked;
+  if(e.target.id==='f_title'&&col==='expenses'){const r=recentExp().find(x=>x.title.toLowerCase()===e.target.value.trim().toLowerCase())||S.rules.find(x=>x.key===mKey(e.target.value));if(r)for(const k of['cat','for','veh','biz']){const el=document.getElementById('f_'+k);if(el&&!el.value&&r[k])el.value=r[k]}}});
+ if(!item){const f=$('#frm input:not([type=checkbox]):not([type=date]):not([type=time]),#frm textarea');if(f)setTimeout(()=>f.focus(),30)}$('#frm').addEventListener('submit',e=>e.preventDefault())}
+async function saveForm(){
+ const o=readForm(formSpec);
+ for(const f of formSpec)if(f.r&&(o[f.k]===''||o[f.k]==null)&&!$(`#pan [data-k="${f.k}"]`)?.classList.contains('hide')){toast(`Bitte „${f.l}“ ausfüllen.`);document.getElementById('f_'+f.k)?.focus();return}
+ if(formCol==='events'&&o.d2&&o.d2<o.d1)o.d2=o.d1;
+ const priv=!!o.priv;delete o.priv;if(priv&&!PKEY){toast('Erst den privaten Bereich öffnen (Mehr → Haushalt).');return}
+ if(priv){o.book=false}
+ const base=formItem?{...formItem}:{by:me,ts:Date.now()},id=formItem?.id||uid(),col=formCol,after=afterSave,target=priv?'priv:'+col:col,old=formItem?colOf(col,formItem):null;
+ if(formPhotos.some(p=>!!p.k!==priv)){toast('Fotos bitte nach dem Umstellen auf privat/gemeinsam neu hinzufügen.');return}
+ const fx=formCol==='expenses'?formExtra:null,extra=fx?{vat:fx.vat,items:fx.items,ocr:true}:{};
+ closeSheet();toast('Gespeichert');const rec={...base,...o,...extra,photos:formPhotos};await put(target,id,rec);if(old&&old!==target)await del(old,id);if(fx){formExtra=fx;await learnRule(rec);formExtra=null}if(after)after()}
+
+/* ================= Details & Kommentare ================= */
+function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F.push([k,v]);const bz=id=>S.biz.find(b=>b.id===id)?.title;
+ if(col==='expenses'){add('Betrag',money(it.amount));add('Datum',fd(it.date));add(it.settle?'Von':'Bezahlt von',nm(it.paidBy));if(it.settle)add('An',nm(it.split));else if(it.paidBy!=='konto'){const sm=shareMap(it);add('Aufteilung',Object.entries(sm).map(([k,v])=>nm(k)+' '+Math.round(v*100)+' %').join(', '));add('Topf',S.budgets.find(b=>b.id===it.cat)?.name||'–')}add('Für',nm(it.for));add('Fahrzeug',S.vehicles.find(v=>v.id===it.veh)?.title);add('Geschäft',bz(it.biz));if(it.vat)add('MwSt (erkannt)',Object.entries(it.vat).map(([p,a])=>p+' %: '+money(a)).join(', '));if(it.reimb)add('Auslage',it.reimbDone?'erstattet':'noch offen')}
+ if(col==='income'){add('Betrag',money(it.amount));add('Datum',fd(it.date));add('Von',nm(it.from));add('Topf',S.budgets.find(b=>b.id===it.cat)?.name);add('Geschäft',bz(it.biz))}
+ if(col==='recurring'){add('Art',it.kind==='in'?'Einzahlung':'Ausgabe');add('Betrag',money(it.amount));add('Rhythmus',(IV[it.every]||'monatlich')+' am '+(+it.day||1)+'.');add('Ab',fd(it.start));add(it.kind==='in'?'Von':'Bezahlt von',nm(it.kind==='in'?it.from:it.paidBy));add('Status',it.paused?'pausiert':'aktiv');add('Schon gebucht',S[it.kind==='in'?'income':'expenses'].filter(x=>x.rec===it.id).length+'×')}
+ if(col==='budgets'){const p=potState(it,curMonth());add('Pro Monat',money(it.monthly));add('Übertrag',it.roll?'Rest wandert mit':'jeden Monat neu');add('Diesen Monat ausgegeben',money(p.spent));add('Verfügbar',money(p.left))}
+ if(col==='events'){const s=evStart(it),e=evEnd(it);add('Beginn',fdl(s)+(it.allday?'':', '+ft(s)));add('Ende',it.allday?fdl(new Date(e.getTime()-1)):fdl(e)+', '+ft(e));add('Nicht zuhause',(it.away||[]).map(nm).join(', ')||'niemand');for(const[k,v]of Object.entries(it.care||{}))if(v)add(nm(k),'bei '+(v==='sitter'?(it.sitter||'Betreuung'):nm(v)));add('Geschäft',bz(it.biz))}
+ if(col==='chores'){add('Zuständig',nm(chWho(it))+(it.who==='wechsel'?' (abwechselnd)':''));add('Fällig',it.closed?'erledigt':fd(it.due));add('Wiederholung',EVERY[it.every]||'einmalig');if(it.last)add('Zuletzt',fd(it.last)+' von '+nm(it.lastBy));add('Erledigt',Object.entries(it.doneN||{}).map(([k,v])=>nm(k)+' '+v+'×').join(', '))}
+ if(col==='goals'){if(it.kind==='geld'){add('Gespart',money(it.saved)+' von '+money(it.target));const c=it.contrib||{},tot=Object.values(c).reduce((s,v)=>s+num(v),0);add('Beiträge',adults().map(a=>a.name+' '+money(c[a.id]||0)).join(', '));if(tot>0){const w=weights(),lag=adults().map(a=>[a,tot*w[a.id]-num(c[a.id])]).filter(([,d])=>d>=1).sort((x,y)=>y[1]-x[1])[0];add('Nach Schlüssel',lag?lag[0].name+' dürfte '+money(lag[1])+' nachlegen':'ausgeglichen')}}else add('Fortschritt',(num(it.pct)||0)+' %');add('Bis',fd(it.deadline))}
+ if(col==='contracts'){const n=cNext(it);add('Anbieter',it.provider);add('Kosten',money(it.cost)+' '+(IV[it.interval]||''));add('Pro Monat',money(monthly(it)));add('Abgebucht von',nm(it.payer));if(it.payer!=='jeder')add('Betrifft',Object.entries(shareMap(it)).map(([k,v])=>nm(k)+' '+Math.round(v*100)+' %').join(', '));add('Abrechnung',it.book?'wird automatisch gebucht':'nicht automatisch');add('Geschäft',bz(it.biz));add('Nummer',it.number);if(n){add('Laufzeit bis',fdl(n.end));add('Kündigen bis',fdl(n.notice))}}
+ if(col==='loans'){const st=loanState(it);add('Bei',it.lender);add('Restschuld heute (geschätzt)',money(st.rest));add('Rate',money(it.rate)+' '+(IV[it.interval]||'monatlich'));if(st.end)add('Abbezahlt ca.',st.end.toLocaleDateString('de-DE',{month:'long',year:'numeric'}));if(num(it.interest))add('Zins',String(it.interest).replace('.',',')+' %');if(!it._priv){add('Abgebucht von',nm(it.payer));add('Abrechnung',it.book?'Raten werden gebucht':'nicht automatisch')}else add('Sichtbar','nur für dich')}
+ if(col==='accounts'){add('Bank',it.bank);add('Art',it.kind);add('Kontostand',money(it.balance));add('Stand',fd(it.asOf));if(!it._priv)add('Gehört',nm(it.owner||'alle'));else add('Sichtbar','nur für dich');if((it.hist||[]).length)add('Verlauf',it.hist.slice(-6).map(h=>fd(h.d)+': '+money(h.b)).join(' · '))}
+ if(col==='vehicles'){add('Kennzeichen',it.plate);add('Kilometer',it.km);add('Fährt',nm(it.owner||'alle'));add('TÜV',fd(it.tuev));add('Inspektion',fd(it.service));add('Reifenwechsel',fd(it.tires));add('Versicherung',it.ins);add('Kosten gesamt',money(S.expenses.filter(e=>e.veh===it.id).reduce((s,e)=>s+num(e.amount),0)))}
+ if(col==='biz'){add('Art',it.kind);add('Beteiligt',(it.owners||[]).map(nm).join(', '))}
+ if(col==='assets'){add('Gekauft',fd(it.date));add('Preis',money(it.price));add('Wert heute',it.value?money(it.value):'');const c=it.contrib||{},t=Object.values(c).reduce((s,v)=>s+num(v),0);if(t)add('Gehört',Object.entries(c).filter(([,v])=>num(v)).map(([k,v])=>nm(k)+' '+Math.round(num(v)/t*100)+' %').join(', '));add('Garantie bis',fd(it.warranty))}
+ if(col==='pets'){add('Tierart',it.species);add('Betreuung',it.care!==false?'darf nicht allein bleiben':'kann allein bleiben')}
+ if(col==='petLog'){add('Tier',nm(it.pet));add('Wann',fd(it.date)+' '+(it.time||''));add('Von',nm(it.by));if(num(it.value))add('Wert',String(it.value).replace('.',',')+(it.type==='gewicht'?' kg':' Min.'));add('Notiz',it.text)}
+ if(col==='meals'){add('Wann',fd(it.date)+', '+(SLOT[it.slot]||''));add('Kocht',nm(it.cook)||'offen');add('Zutaten',it.ingredients)}
+ if(col==='docs'){add('Bereich',it.kind);add('Gehört',nm(it.owner));add('Geschäft',bz(it.biz));if(it.expires){const n=daysTo(it.expires);add('Gültig bis',fd(it.expires)+(n!=null?(n<0?' (abgelaufen)':' (in '+n+' Tagen)'):''))}}
+ return `<dl class="facts">${F.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`}
+function cmHTML(id){const cs=S.comments.filter(c=>c.on===id).sort((a,b)=>(a.ts||0)-(b.ts||0));
+ return cs.length?cs.map(c=>`<div class="cm"><b style="color:${colorOf(c.by)}">${esc(nm(c.by))}</b> <span class="mute">${esc(new Date(c.ts||0).toLocaleString('de-DE',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</span>${c.text?`<p>${esc(c.text)}</p>`:''}${c.photos?.length?`<div class="ph">${phHTML(c.photos)}</div>`:''}${c.by===me?`<button class="btn ghost sm" data-delcm="${esc(c.id)}">Löschen</button>`:''}</div>`).join(''):'<p class="mute">Noch keine Kommentare.</p>'}
+const NOCM=['budgets','income','recurring','pets'];
+function openDetail(col,id){
+ const it=S[col].find(x=>x.id===id);if(!it)return;
+ const title=col==='budgets'?it.name:col==='pets'?it.name:col==='expenses'&&it.settle?'Ausgleich':col==='petLog'?(PLT[it.type]||['','Eintrag']).join(' '):it.title;
+ const inp=(id2,ph,btn,lab)=>`<span style="display:flex;gap:8px;width:100%"><input id="${id2}" inputmode="decimal" placeholder="${ph}" class="inl" style="flex:1"><button class="btn" ${btn}>${lab}</button></span>`;
+ const extra=col==='chores'&&!it.closed?`<button class="btn" data-done="${esc(id)}">✓ Erledigt</button>`:col==='goals'&&it.kind==='geld'&&!it.done?inp('payin','Betrag in €','data-payin','Einzahlen'):col==='accounts'?inp('balin','Neuer Kontostand in €','data-balin','Aktualisieren'):col==='loans'?inp('restin','Aktuelle Restschuld in €','data-restin','Aktualisieren'):'';
+ openSheet(`<h2>${it._priv?'🔒 ':''}${esc(title)}<button class="x" data-close aria-label="Schließen">×</button></h2>${facts(col,it)}
+ ${it.note?`<p style="white-space:pre-wrap">${esc(it.note)}</p>`:''}${(it.photos||[]).length?`<div class="ph">${phHTML(it.photos)}</div>`:''}
+ ${it.work?'<p class="mute">Kommt automatisch aus dem Arbeitskalender und lässt sich hier nicht ändern.</p>':`<div class="acts">${extra}${col==='goals'&&!it.done?'<button class="btn ghost" data-goaldone>Als erreicht markieren</button>':''}${col==='pets'?`<a class="btn ghost" href="#tiere" data-pt="${esc(id)}">Steckbrief</a>`:''}${!it._priv&&REFC[col]?`<button class="btn ghost" data-mention="${esc(col)}:${esc(id)}">💬 Im Chat</button>`:''}<button class="btn ghost" data-edit>Bearbeiten</button><button class="btn del" data-del>Löschen</button></div>`}
+ <div id="delc"></div>
+ ${!NOCM.includes(col)&&!it.work&&!it._priv?`<h3 style="margin-top:20px">Kommentare</h3><div id="cms">${cmHTML(id)}</div>
+ <div class="cmf"><textarea id="cmt" rows="1" placeholder="Kommentar schreiben …"></textarea><button class="btn" data-cm>Senden</button></div>
+ <div class="ph" id="cph"></div><label class="btn ghost sm" style="margin-top:6px">📷 Foto zum Kommentar<input type="file" accept="image/*" hidden data-cup></label>`:''}`);
+ detail={col,id}}
+async function sendComment(){const t=$('#cmt').value.trim();if(!t&&!cmPhotos.length)return;const ph=cmPhotos;cmPhotos=[];$('#cmt').value='';const p=$('#cph');if(p)p.innerHTML='';
+ await put('comments',uid(),{on:detail.id,col:detail.col,text:t,by:me,ts:Date.now(),photos:ph})}
+async function completeChore(id){const c=S.chores.find(x=>x.id===id);if(!c)return;
+ const n={...c};n.doneN={...(c.doneN||{})};n.doneN[me]=(n.doneN[me]||0)+1;n.last=ymd(new Date());n.lastBy=me;
+ if(+c.every>0){const t=today();let d=pd(c.due||ymd(t));if(isNaN(d))d=new Date(t);do{d.setDate(d.getDate()+ +c.every)}while(d<=t);n.due=ymd(d);if(c.who==='wechsel')n.turn=(+c.turn||0)+1}else n.closed=true;
+ toast(+c.every>0?'Erledigt – nächstes Mal '+fd(n.due):'Erledigt');await put('chores',id,n)}
+
+/* ================= Einrichtungs-Guide ================= */
+let OB={mode:null,step:0};
+const obRepo=()=>new URLSearchParams(location.search).get('repo')||'';
+function obHTML(){const q=obRepo();
+ if(!OB.mode)return card('Willkommen bei Zuhause',`<p>Eure gemeinsame, verschlüsselte Haushalts-App. Was möchtest du tun?</p>
+  <div class="obopts"><button class="obopt" data-ob="new"><b>🏡 Neuen Haushalt gründen</b><span>Du bist die erste Person. Dauert ca. 10 Minuten, einmalig.</span></button>
+  <button class="obopt" data-ob="join"><b>🤝 Einem Haushalt beitreten</b><span>Jemand hat dich eingeladen. Du brauchst Zugangsschlüssel und Haushalts-Passwort von dieser Person.</span></button>
+  <button class="obopt" data-ob="again"><b>📱 App neu installiert / neues Handy</b><span>Du warst schon dabei. Deine Daten sind noch da – nur dieses Gerät wird neu verbunden.</span></button></div>
+  ${q?`<p class="mute">Einladung erkannt für <b>${esc(q)}</b>.</p>`:''}`);
+ const dots=n=>`<div class="obdots">${[...Array(n)].map((_,i)=>`<i class="${i<=OB.step?'on':''}"></i>`).join('')}</div>`,back=`<button class="btn ghost sm" data-obback>‹ Zurück</button>`;
+ if(OB.mode==='new'&&OB.step===0)return dots(3)+card('1 · Ablage für eure Daten anlegen',`<p>Eure Daten liegen <b>verschlüsselt</b> in einem privaten Speicher bei GitHub, der nur euch gehört. Lege ihn so an:</p>
+  <ol class="steps"><li>Bei GitHub anmelden oder kostenlos registrieren.</li><li>Neues Repository: Name <code>zuhause-daten</code>, <b>Private</b>, Häkchen bei „Add a README file“.</li><li>Auf „Create repository“ tippen.</li></ol>
+  <a class="btn" href="https://github.com/new?name=zuhause-daten&visibility=private" target="_blank" rel="noopener">GitHub öffnen</a>
+  <div class="acts">${back}<button class="btn ghost" data-obnext>Erledigt, weiter ›</button></div>`);
+ if(OB.mode==='new'&&OB.step===1)return dots(3)+card('2 · Zugangsschlüssel erstellen',`<p>Der Schlüssel erlaubt der App, <b>nur dieses eine</b> Repo zu lesen und zu schreiben.</p>
+  <ol class="steps"><li>„Generate new token“ (Fine-grained).</li><li>Name: <code>Zuhause</code>, Ablauf: 1 Jahr.</li><li>Repository access: <b>Only select repositories</b> → <code>zuhause-daten</code>.</li><li>Permissions → Repository → <b>Contents: Read and write</b>. Sonst nichts.</li><li>Erstellen und den Schlüssel (<code>github_pat_…</code>) kopieren.</li></ol>
+  <a class="btn" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Schlüssel erstellen</a>
+  <div class="acts">${back}<button class="btn ghost" data-obnext>Kopiert, weiter ›</button></div>`);
+ const isNew=OB.mode==='new';
+ return (isNew?dots(3):'')+`<div class="card"><h2>${isNew?'3 · Verbinden & Passwort festlegen':OB.mode==='join'?'Haushalt beitreten':'Gerät neu verbinden'}</h2>
+ ${isNew?'<p>Das Haushalts-Passwort verschlüsselt alles. <b>Ohne Passwort sind die Daten verloren</b> – bitte im Passwort-Manager speichern und den anderen persönlich geben.</p>':OB.mode==='join'?'<p>Die Person, die dich eingeladen hat, gibt dir <b>Zugangsschlüssel</b> und <b>Haushalts-Passwort</b> – am besten persönlich oder über einen Passwort-Manager, nicht per Messenger.</p>':'<p>Gib dieselben Daten ein wie beim ersten Mal. Deinen privaten Bereich öffnest du danach unter Mehr → Haushalt mit deinem eigenen Passwort.</p>'}
+ <form class="form" id="cnf">
+ <label class="fld"><span>Daten-Repo (privat)</span><input id="cn_repo" value="${esc(q||OB.repo||(isNew?'DEINNAME/zuhause-daten':''))}" placeholder="name/zuhause-daten" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+ <label class="fld"><span>GitHub-Zugangsschlüssel</span><input id="cn_tok" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+ <label class="fld"><span>Haushalts-Passwort</span><input id="cn_pw" type="password" autocomplete="${isNew?'new-password':'current-password'}" autocapitalize="off" spellcheck="false"></label>
+ <div class="acts${newMode||isNew?'':' hide'}" id="cn_gen" style="margin:0"><button type="button" class="btn ghost sm" data-genpw>Sicheres Passwort vorschlagen</button></div>
+ <label class="fld${newMode||isNew?'':' hide'}" id="cn_pw2w"><span>Haushalts-Passwort wiederholen</span><input id="cn_pw2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+ </form><div class="note hide" id="cn_newnote">Hier ist noch kein Haushalt – mit dem wiederholten Passwort wird er neu angelegt.</div>
+ <p id="cn_msg" style="color:var(--coral);font-weight:600"></p><div class="acts">${isNew?back:'<button class="btn ghost sm" data-obreset>‹ Zurück</button>'}<button class="btn" data-connect>Verbinden</button></div></div>`}
+V.willkommen=()=>{const link=location.origin+location.pathname+'?repo='+encodeURIComponent(CFG?.repo||'');
+ return card('Fast fertig 🎉',`<p>Dein Haushalt ist eingerichtet. Noch drei Dinge, die sich lohnen:</p>
+ <div class="obopts"><button class="obopt" data-share-invite="${esc(link)}"><b>1 · Die anderen einladen</b><span>Schickt einen Link. Zugangsschlüssel und Passwort gibst du persönlich weiter.</span></button>
+ <a class="obopt" href="#haushalt"><b>2 · Personen, Anteile & Module</b><span>Kinder, Tiere, Kostenschlüssel – und nur die Bereiche einschalten, die ihr braucht.</span></a>
+ <a class="obopt" href="#dokumente"><b>3 · Notfall-Dokumente ablegen</b><span>Ausweise, Versicherungen, Impfpass – immer offline auf dem Handy.</span></a>
+ <a class="obopt" href="#import"><b>Alte Daten übernehmen</b><span>Kontoauszüge, Splitwise, Goodbudget, Kalender.</span></a></div>
+ <p class="mute">Tipp: Auf dem Handy über „Teilen → Zum Home-Bildschirm“ (iPhone) bzw. „App installieren“ (Android) wie eine echte App ablegen.</p><div class="acts"><a class="btn" href="#start">Los geht's</a></div>`)};
+
+/* ================= Notfall: immer offline verfügbar ================= */
+let prefetching=false;
+async function prefetchImportant(){if(prefetching||!navigator.onLine)return;prefetching=true;let n=0;
+ try{const list=[...S.docs.flatMap(d=>d.photos||[]),...S.pets.flatMap(p=>p.photos||[])];
+  for(const p of list){const sha=FILES[fpath(p.id)];if(!sha)continue;try{if(!(await idb.get('b:'+sha))){await blob(sha,true);n++}}catch{}}}finally{prefetching=false}
+ if(n)idb.set('prefAt',Date.now()).catch(()=>{})}
+try{navigator.storage?.persist?.()}catch{}
+V.notfall=()=>{const nd=S.docs.filter(d=>d.emerg),ec=H().emerg||'';
+ return `<div class="note">Alles hier ist <b>auch ohne Internet</b> verfügbar – die Dateien liegen verschlüsselt auf diesem Handy.</div>`
+ +card('🆘 Notfall-Infos',`<div class="emerg">${ec?esc(ec).replace(/\n/g,'<br>'):'<span class="mute">Noch leer. Unter Mehr → Haushalt eintragen: Notfallkontakte, Hausarzt, Tierarzt, Versicherungsnummern, Allergien, Schlüssel bei Nachbarn …</span>'}</div><p class="mute" style="margin-bottom:0">Notruf 112 · Polizei 110 · Ärztlicher Bereitschaftsdienst 116 117</p>`)
+ +card('Notfall-Dokumente',nd.length?nd.map(x=>`<div class="row" data-open="docs:${esc(x.id)}"><span class="dot dw"></span><div class="t"><b>${esc(x.title)}</b><span>${esc(nm(x.owner)||'')}${x.expires?' · gültig bis '+esc(fd(x.expires)):''}</span></div></div><div class="ph" style="margin:0 0 8px 20px">${phHTML(x.photos||[])}</div>`).join(''):empty('Beim Dokument „📌 Notfall-Dokument“ anhaken – dann erscheint es hier.'))
+ +(mod('pets')?S.pets.map(p=>card('🐾 '+esc(p.name),`<dl class="facts">${[['Tierarzt',p.vet],['Telefon',p.vetTel],['Notdienst',p.emergency],['Medikamente',p.meds],['Chip',p.chip],['Versicherung',p.ins]].filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')||'<dd class="mute">Steckbrief unter Haustiere ausfüllen.</dd>'}</dl>`)).join(''):'')};
+
+/* ================= Trennung / Person verlässt den Haushalt ================= */
+let LV={id:null,decide:{},pet:{}};
+const LCOL=[['contracts','Vertrag','payer'],['loans','Kredit','payer'],['recurring','Dauerauftrag','paidBy'],['accounts','Konto','owner'],['vehicles','Fahrzeug','owner'],['chores','Pflicht','who']];
+V.trennung=()=>{const others=adults().filter(a=>a.id!==LV.id),p=memberById(LV.id);
+ if(!p)return card('Jemand zieht aus',`<p>Haushalte ändern sich – Trennung, Auszug, neue WG. Dieser Ablauf hilft, sauber abzuschließen: offene Beträge, Verträge, gemeinsame Dinge, Tiere und der Zugang zu den Daten.</p><p>Wer verlässt den Haushalt?</p><div class="acts">${members().filter(m=>!m.left).map(m=>`<button class="btn ghost" data-lvp="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>`);
+ const tr=transfers().filter(t=>t.from===p.id||t.to===p.id);
+ const items=LCOL.flatMap(([c,l,f])=>(S[c]||[]).filter(x=>!x._priv&&!x.left&&(x[f]===p.id||(c==='chores'&&(x.rot||[]).includes(p.id)))).map(x=>({c,l,x})));
+ const sel=(key,cur)=>selO([['',`– offen –`],...others.map(o=>['to:'+o.id,'übernimmt '+o.name]),['end','endet / kündigen'],['go','nimmt '+p.name+' mit']],cur,`data-lvd="${esc(key)}"`);
+ const goals=S.goals.filter(g=>g.kind==='geld'&&num(g.saved)>0&&!g.done),assets=S.assets;
+ return card(`${esc(p.name)} verlässt den Haushalt`,`<p class="mute">Nichts wird gelöscht. ${esc(p.name)} bleibt in alten Einträgen sichtbar, zählt aber ab dem Abschluss nicht mehr bei neuen Kosten.</p><button class="btn ghost sm" data-lvp="">Andere Person wählen</button>`)
+ +card('1 · Offene Beträge',tr.length?tr.map(t=>`<div class="row">${dot(t.from)}<div class="t"><b>${esc(nm(t.from))} → ${esc(nm(t.to))}</b><span>${money(t.amt)}</span></div><button class="btn sm" data-settle="${esc(t.from)}:${esc(t.to)}:${t.amt}">Bezahlt</button></div>`).join(''):'<p>✓ Alles ausgeglichen.</p>')
+ +card('2 · Laufendes neu verteilen',items.length?items.map(({c,l,x})=>`<div class="pctrow"><span><b>${esc(x.title||x.name)}</b> <span class="mute">${l}${x.cost?' · '+money(x.cost):x.rate?' · '+money(x.rate):''}</span></span>${sel(c+':'+x.id,LV.decide[c+':'+x.id]||'')}</div>`).join(''):'<p>✓ Nichts zu verteilen.</p>')
+ +((goals.length||assets.length)?card('3 · Rücklagen & gemeinsame Dinge',`${goals.map(g=>{const c=g.contrib||{};return `<p><b>${esc(g.title)}</b>: ${money(g.saved)} gespart – davon ${esc(p.name)} ${money(c[p.id]||0)}</p>`}).join('')}${assets.map(a=>{const c=a.contrib||{},t=Object.values(c).reduce((s,v)=>s+num(v),0),v=num(a.value||a.price);return `<p><b>${esc(a.title)}</b> (Wert ${money(v)}): Anteil ${esc(p.name)} ${t?money(v*num(c[p.id]||0)/t):'–'}</p>`}).join('')}<p class="mute">Zur Orientierung nach Beiträgen. Wie ihr es aufteilt, entscheidet ihr – die App rechnet nur.</p>`):'')
+ +(mod('pets')&&S.pets.length?card('4 · Tiere',S.pets.map(t=>`<div class="pctrow"><span>${esc(t.name)}</span>${selO([['stay','bleibt im Haushalt'],['go','geht mit '+p.name]],LV.pet[t.id]||'stay',`data-lvpet="${esc(t.id)}"`)}</div>`).join('')):'')
+ +card('5 · Abschluss',`<label class="chk"><input type="checkbox" id="lv_pkg" checked> Mitnahme-Paket für ${esc(p.name)} erstellen (Verträge, Dokumente, Tiere – mit Dateien, unverschlüsselt als Datei zum Weitergeben)</label>
+  <div class="acts"><button class="btn" data-lvgo>Abschließen</button></div>`)
+ +card('6 · Zugang beenden – wichtig',`<p>Alle im Haushalt nutzen denselben Zugangsschlüssel und dasselbe Passwort. Damit ${esc(p.name)} nicht mehr mitlesen kann:</p>
+  <ol class="steps"><li>Bei GitHub <b>einen neuen Zugangsschlüssel</b> erstellen und den alten löschen (<a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Schlüssel verwalten</a>). Neuen Schlüssel unter Haushalt → Sicherheit eintragen.</li>
+  <li><b>Haushalts-Passwort ändern</b> (Haushalt → Sicherheit) – alles wird neu verschlüsselt.</li><li>Falls ${esc(p.name)} Mitarbeiter/Collaborator im Repo ist: dort entfernen.</li></ol>
+  <p class="mute">Ehrlich: Was schon auf ${esc(p.name)}s Handy gespeichert ist, kann niemand aus der Ferne löschen. Neue Einträge sieht ${esc(p.name)} danach nicht mehr.</p><a class="btn ghost" href="#haushalt">Zu den Sicherheits-Einstellungen</a>`)};
+function freezeKeys(){let n=0;for(const[id,v]of Object.entries(DATA.expenses||{})){if(!v._del&&isKey(v)&&!v.kw){DATA.expenses[id]={...v,kw:weights(),_u:Date.now()};n++}}return n}
+async function leaveGo(){const p=memberById(LV.id);if(!p)return;const T=ymd(new Date()),ch=new Set(),go={contracts:[],loans:[],recurring:[],accounts:[],vehicles:[],pets:[],docs:[]};
+ for(const[key,dec]of Object.entries(LV.decide)){if(!dec)continue;const[c,id]=key.split(/:(.+)/),x=S[c].find(z=>z.id===id);if(!x)continue;const f=LCOL.find(l=>l[0]===c)[2],n={...x};delete n.id;
+  if(dec.startsWith('to:')){const t=dec.slice(3);if(c==='chores'){if(n.who===p.id)n.who=t;n.rot=(n.rot||[]).filter(r=>r!==p.id)}else n[f]=t}
+  else{if(dec==='go'&&go[c])go[c].push(x);n.left=T;n.book=false;n.paused=true;if(c==='chores')n.closed=true}
+  DATA[c]={...DATA[c],[id]:{...n,_u:Date.now(),_by:me}};ch.add(c)}
+ for(const c of['chores'])for(const x of S.chores)if(!x.closed&&(x.rot||[]).includes(p.id)&&!LV.decide['chores:'+x.id]){DATA.chores[x.id]={...x,rot:x.rot.filter(r=>r!==p.id),_u:Date.now(),_by:me};delete DATA.chores[x.id].id;ch.add('chores')}
+ for(const[pid,d]of Object.entries(LV.pet))if(d==='go'){const t=S.pets.find(z=>z.id===pid);if(t){go.pets.push(t);DATA.pets[pid]={...t,left:T,care:false,_u:Date.now(),_by:me};delete DATA.pets[pid].id;ch.add('pets')}}
+ go.docs=S.docs.filter(d=>d.owner===p.id||go.pets.some(t=>t.id===d.owner));
+ if(freezeKeys())ch.add('expenses');
+ const hh={...S.hh,members:members().map(m=>m.id===p.id?{...m,left:T,share:0,care:false}:m)};DATA.meta.household={...hh,_u:Date.now(),_by:me};ch.add('meta');
+ rebuild();for(const c of ch)await save(c);
+ if($('#lv_pkg')?.checked){toast('Paket wird erstellt …');const files={};for(const x of[...go.docs,...go.pets])for(const ph of x.photos||[]){try{const sha=FILES[fpath(ph.id)];if(!sha)continue;const pl=await dec(await blob(sha,true),(ph.k?'pfiles/':'files/')+ph.id,ph.k?PKEY:KEY);files[ph.id]={type:ph.type||'image/jpeg',t:ph.t,b64:b64(pl)}}catch{}}
+  download('zuhause-paket-'+p.name.toLowerCase().replace(/[^a-z0-9äöüß]+/g,'-')+'.json',JSON.stringify({type:'zuhause-paket',v:1,person:p.name,date:T,items:go,petLog:S.petLog.filter(l=>go.pets.some(t=>t.id===l.pet)),files}),'application/json')}
+ toast(p.name+' ist ausgetragen. Jetzt Zugang beenden (Schritt 6).');LV.done=true;render()}
+async function importPaket(d){let n=0;const map={},ch=new Set();
+ const reup=async ph=>{const f=d.files?.[ph.id];if(!f)return null;const id=uid(),bytes=await enc(unb64(f.b64),'files/'+id);try{const r=await putFile(fpath(id),bytes,'');FILES[fpath(id)]=r.content.sha}catch{await idb.set('up:'+id,{path:fpath(id),bytes});const q=(await idb.get('upq'))||[];q.push(id);await idb.set('upq',q)}return{id,t:f.t,type:f.type}};
+ for(const c of['pets','contracts','loans','recurring','accounts','vehicles','docs']){for(const x of d.items?.[c]||[]){const id=uid();map[x.id]=id;const v={...x};delete v.id;delete v.left;delete v._priv;v.paused=false;
+  if(['payer','paidBy','owner'].some(k=>v[k]&&!memberById(v[k])))for(const k of['payer','paidBy','owner'])if(v[k]&&!memberById(v[k]))v[k]=me;if(c==='docs'&&map[x.owner])v.owner=map[x.owner];if(c==='pets')v.care=true;
+  v.photos=(await Promise.all((x.photos||[]).map(reup))).filter(Boolean);n+=bulk(c,[[id,v]]);ch.add(c)}}
+ for(const l of d.petLog||[]){if(!map[l.pet])continue;const v={...l,pet:map[l.pet],by:me};delete v.id;bulk('petLog',[[uid(),v]]);ch.add('petLog')}
+ rebuild();for(const c of ch)await save(c);toast(n+' Einträge aus dem Paket übernommen');location.hash='mehr'}
+/* ================= Chat mit @-Erwähnungen ================= */
+let chatMap={},chatPhotos=[],chatRead=0,mentionQ=null;
+const REFC={expenses:'💶',income:'💶',events:'📅',chores:'✓',goals:'🎯',contracts:'📄',shopping:'🛒',meals:'🍲',docs:'🗂',pets:'🐾',loans:'🏦',accounts:'🏦',vehicles:'🚗',biz:'💼',assets:'🛋',budgets:'🫙'};
+const itemLabel=(c,x)=>c==='budgets'?x.name:c==='pets'?x.name:x.title||x.name||'';
+function mentionCands(q){q=q.toLowerCase();const out=[];
+ for(const m of[...members(),...(mod('pets')?S.pets.map(p=>({id:p.id,name:p.name,pet:1})):[])])if(!q||m.name.toLowerCase().includes(q))out.push({label:m.name,ref:m.pet?'pets:'+m.id:'m:'+m.id,ico:m.pet?'🐾':'👤'});
+ if(!q||'alle'.startsWith(q))out.push({label:'alle',ref:'m:alle',ico:'👥'});
+ if(q.length>=1)for(const c of Object.keys(REFC)){if(c==='pets')continue;for(const x of S[c]||[]){if(x._priv||x.work||x.settle)continue;const l=itemLabel(c,x);if(l&&l.toLowerCase().includes(q))out.push({label:l.slice(0,40),ref:c+':'+x.id,ico:REFC[c],sub:c==='expenses'?money(x.amount)+' · '+fd(x.date):c==='events'?fd(x.d1):''});if(out.length>14)break}if(out.length>14)break}
+ return out.slice(0,12)}
+const TOK=/@\[([^\]\n]{1,60})\]\(([a-zA-Z]+):([\w-]{1,64})\)/g;
+function msgHTML(t){let h='',i=0;for(const m of t.matchAll(TOK)){h+=esc(t.slice(i,m.index)).replace(/\n/g,'<br>');const[_,l,c,id]=m;
+  h+=c==='m'?`<span class="mtag${id===me||id==='alle'?' me':''}">@${esc(l)}</span>`:`<button class="mtag item" data-open="${esc(c)}:${esc(id)}">${REFC[c]||'🔗'} ${esc(l)}</button>`;i=m.index+m[0].length}
+ return h+esc(t.slice(i)).replace(/\n/g,'<br>')}
+const mentionsMe=x=>x.by!==me&&new RegExp('\\]\\(m:('+me+'|alle)\\)').test(x.text||'');
+const unread=()=>S.chat.filter(x=>x.by!==me&&(x.ts||0)>chatRead);
+function chatBadge(){const n=unread().length,b=$('#chatbtn');if(b){b.querySelector('i').textContent=n?(n>9?'9+':n):'';b.classList.toggle('has',!!n)}}
+V.chat=()=>{const L=[...S.chat].sort((a,b)=>(a.ts||0)-(b.ts||0)).slice(-300);let last='',h='';
+ for(const x of L){const d=new Date(x.ts||0),k=ymd(d);if(k!==last){h+=`<div class="cday">${esc(k===ymd(new Date())?'Heute':fdl(d))}</div>`;last=k}const mine=x.by===me;
+  h+=`<div class="msg${mine?' mine':''}${mentionsMe(x)?' at':''}" data-mid="${esc(x.id)}">${mine?'':`<b style="color:${colorOf(x.by)}">${esc(nm(x.by))}</b>`}${x.text?`<p>${msgHTML(x.text)}</p>`:''}${x.photos?.length?`<div class="ph">${phHTML(x.photos)}</div>`:''}<span class="mt">${ft(d)}${mine?` <button class="mdel" data-delmsg="${esc(x.id)}" aria-label="Löschen">×</button>`:''}</span></div>`}
+ return `<div id="chatlog">${h||'<div class="card"><p class="mute">Noch keine Nachrichten. Schreibt euch hier – mit @ erwähnt ihr Personen, Tiere und alles aus der App, z. B. @Strom oder @Gassi.</p></div>'}</div>
+ <div id="mlist" class="hide"></div>
+ <form id="chatf" class="chatbar"><label class="cbtn" aria-label="Foto">📷<input type="file" accept="image/*" hidden data-chatph></label><textarea id="chatin" data-keep rows="1" placeholder="Nachricht … @ zum Erwähnen" enterkeyhint="send"></textarea><button class="btn" aria-label="Senden">➤</button></form><div id="chatph" class="ph"></div>`};
+function chatAfterRender(){const l=$('#chatlog');if(l)scrollTo(0,document.body.scrollHeight);chatRead=Math.max(chatRead,...S.chat.map(x=>x.ts||0),0);idb.set('chatRead:'+me,chatRead).catch(()=>{});chatBadge()}
+function mentionUI(){const ta=$('#chatin'),box=$('#mlist');if(!ta||!box)return;const pos=ta.selectionStart,before=ta.value.slice(0,pos),m=before.match(/(?:^|\s)@([^@\s]{0,24})$/);
+ if(!m){box.classList.add('hide');mentionQ=null;return}mentionQ={q:m[1],start:pos-m[1].length-1,end:pos};const C=mentionCands(m[1].trim());
+ box.innerHTML=C.length?C.map(c=>`<button type="button" class="mopt" data-mref="${esc(c.ref)}" data-mlabel="${esc(c.label)}">${c.ico} <b>${esc(c.label)}</b>${c.sub?` <span class="mute">${esc(c.sub)}</span>`:''}</button>`).join(''):'<p class="mute" style="padding:8px">Nichts gefunden</p>';box.classList.remove('hide')}
+function pickMention(ref,label){const ta=$('#chatin');if(!ta||!mentionQ)return;const ins='@'+label+' ';ta.value=ta.value.slice(0,mentionQ.start)+ins+ta.value.slice(mentionQ.end);chatMap['@'+label]=ref;const p=mentionQ.start+ins.length;ta.focus();ta.setSelectionRange(p,p);$('#mlist').classList.add('hide');mentionQ=null}
+async function sendChat(){const ta=$('#chatin');let t=ta.value.trim();if(!t&&!chatPhotos.length)return;
+ for(const k of Object.keys(chatMap).sort((a,b)=>b.length-a.length)){const[c,id]=chatMap[k].split(/:(.+)/);t=t.split(k).join('@['+k.slice(1).replace(/[\[\]]/g,'')+']('+c+':'+id+')')}
+ const ph=chatPhotos;chatPhotos=[];chatMap={};ta.value='';ta.style.height='';const b=$('#chatph');if(b)b.innerHTML='';
+ await put('chat',uid(),{text:t,by:me,ts:Date.now(),photos:ph})}
+function mentionInChat(col,id){const it=S[col]?.find(x=>x.id===id);if(!it)return;const l=itemLabel(col,it).slice(0,40);closeSheet();location.hash='chat';
+ setTimeout(()=>{const ta=$('#chatin');if(!ta)return;chatMap['@'+l]=col+':'+id;ta.value='@'+l+' ';ta.focus()},120)}
+/* ================= Schnelleingabe (Plus-Knopf unten in der Mitte) ================= */
+function toastA(t,label,fn,ms=5000){document.querySelectorAll('.toast').forEach(x=>x.remove());const e=document.createElement('div');e.className='toast';const s=document.createElement('span');s.textContent=t;e.append(s);
+ if(label){const b=document.createElement('button');b.className='tbtn';b.textContent=label;b.onclick=()=>{e.remove();fn()};e.append(b)}document.body.append(e);setTimeout(()=>e.remove(),ms)}
+function recentExp(){const lim=Date.now()-150*864e5,m=new Map();
+ for(const e of [...S.expenses].filter(e=>!e.settle&&e.title&&pd(e.date)>=lim).sort((a,b)=>String(b.date).localeCompare(String(a.date)))){const k=e.title.trim().toLowerCase();const x=m.get(k);if(x)x.n++;else m.set(k,{n:1,title:e.title.trim(),cat:e.cat||'',split:e.split==='abs'?'key':(e.split||'key'),for:e.for||'',veh:e.veh||'',biz:e.biz||''})}
+ let r=[...m.values()].sort((a,b)=>b.n-a.n).slice(0,6);
+ if(r.length<4)for(const b of S.budgets){if(r.length>=6)break;if(!r.some(x=>x.cat===b.id))r.push({title:b.name,cat:b.id,split:'key',n:0})}
+ return r}
+let QR=[];
+function quickHTML(){QR=recentExp();const t=ymd(new Date()),due=openChores().filter(c=>c.due&&c.due<=t&&[me,'alle'].includes(chWho(c))).slice(0,3),cart=S.shopping.filter(s=>s.done).length,open=S.shopping.filter(s=>!s.done).length;
+ const pets=mod('pets')?S.pets.slice(0,2):[];
+ return `<h2>Schnell eintragen<button class="x" data-close aria-label="Schließen">×</button></h2>
+ <div class="qamt"><input id="q_amt" inputmode="decimal" placeholder="Betrag" autocomplete="off" enterkeyhint="next" aria-label="Betrag in Euro"><span>€</span></div>
+ <form class="cmf" id="qexpf" style="margin-top:8px"><input id="q_title" class="inl" list="dl_q" placeholder="Wofür? – oder unten antippen" autocomplete="off" enterkeyhint="done" style="flex:1"><button class="btn" aria-label="Speichern">✓</button><datalist id="dl_q">${QR.map(r=>`<option value="${esc(r.title)}">`).join('')}</datalist></form>
+ <div class="qchips">${QR.map((r,i)=>`<button class="qchip" data-qexp="${i}">${esc(r.title)}${r.cat&&S.budgets.find(b=>b.id===r.cat)&&r.title!==S.budgets.find(b=>b.id===r.cat).name?`<small>${esc(S.budgets.find(b=>b.id===r.cat).name)}</small>`:''}</button>`).join('')}<button class="qchip ghost" data-qmore>Anderes …</button></div>
+ <p class="mute" style="margin:2px 0 12px;font-size:13px">Betrag antippen und eingeben, dann wofür – oder erst wofür, dann Betrag. Bezahlt von dir, nach Schlüssel geteilt, Topf wird gelernt.</p>
+ <div class="qgrid">
+  <label class="qt">📷<b>Bon scannen</b><input type="file" accept="image/*" capture="environment" hidden data-scan></label>
+  <button class="qt" data-qaway>🚶<b>Ich bin weg</b></button>
+  ${pets.map(p=>`<button class="qt" data-plq="${esc(p.id)}:gassi" data-qclose>🦮<b>Gassi ${esc(p.name)}</b></button>`).join('')}
+  ${pets.length===1?`<button class="qt" data-plq="${esc(pets[0].id)}:futter" data-qclose>🥣<b>Futter ${esc(pets[0].name)}</b></button>`:''}
+  <a class="qt" href="#chat">💬<b>Nachricht</b></a>
+  <a class="qt" href="#notfall">🆘<b>Notfall</b></a>
+  <button class="qt" data-qnew="events">📅<b>Termin</b></button>
+  <a class="qt" href="#geld" data-gsl="ein">🛒<b>Einkaufsliste${open?' ('+open+')':''}</b></a>
+  ${cart?`<label class="qt hot">🧾<b>Einkauf abschließen</b><input type="file" accept="image/*" capture="environment" hidden data-scan data-scan-shop></label>`:''}
+ </div>
+ ${mod('shopping')?`<form class="cmf" id="qshopf" style="margin-top:12px"><input id="q_shop" class="inl" placeholder="Auf die Einkaufsliste …" autocomplete="off" enterkeyhint="send"><button class="btn">+</button></form>`:''}
+ ${due.length?`<h3 style="margin-top:16px">Für dich fällig</h3>${due.map(c=>`<div class="row"><button class="chk-btn" data-done="${esc(c.id)}" aria-label="Erledigt"></button><div class="t"><b>${esc(c.title)}</b></div></div>`).join('')}`:''}`}
+let QSEL=-1;
+function openQuick(){QSEL=-1;openSheet(quickHTML())}
+async function quickExp(i,custom){const r=custom||QR[i],a=numIn($('#q_amt')?.value);if(!a){QSEL=custom?-1:i;document.querySelectorAll('.qchip').forEach((c,j)=>c.classList.toggle('sel',j===QSEL));const e=$('#q_amt');e.placeholder='Betrag für '+r.title;e.focus();return}
+ const id=uid(),v={title:r.title,amount:a,date:ymd(new Date()),paidBy:me,split:memberById(r.split)||r.split==='custom'?r.split:'key',cat:r.cat||'',for:r.for||'',veh:r.veh||'',biz:r.biz||'',by:me,ts:Date.now(),photos:[]};
+ closeSheet();toastA(money(a)+' · '+r.title+' gespeichert','Rückgängig',()=>del('expenses',id));await put('expenses',id,v)}
+function awayHTML(){const h=new Date().getHours(),until=h<17?'18:00':'22:00';
+ return `<h2>Ich bin weg<button class="x" data-close aria-label="Schließen">×</button></h2><p class="mute" style="margin-top:0">Ein Tipp – fertig. Die App prüft, ob dann jemand allein wäre.</p>
+ <div class="qgrid">
+  <button class="qt" data-awayp="now:${until}">⏱<b>Jetzt bis ${until}</b></button>
+  <button class="qt" data-awayp="today">☀️<b>Heute ganztags</b></button>
+  <button class="qt" data-awayp="night">🌙<b>Über Nacht</b></button>
+  <button class="qt" data-awayp="tomorrow">📆<b>Morgen ganztags</b></button>
+  <button class="qt" data-awayp="weekend">🎒<b>Wochenende</b></button>
+  <button class="qt" data-awayp="custom">✏️<b>Anderes …</b></button></div>`}
+async function quickAway(p){const n=new Date(),T=ymd(n),add=k=>{const d=new Date();d.setDate(d.getDate()+k);return ymd(d)};let ev;
+ if(p.startsWith('now:'))ev={d1:T,t1:nowHM(),d2:T,t2:p.slice(4)};
+ else if(p==='today')ev={d1:T,d2:T,allday:true};
+ else if(p==='night')ev={d1:T,t1:nowHM(),d2:add(1),t2:'12:00'};
+ else if(p==='tomorrow')ev={d1:add(1),d2:add(1),allday:true};
+ else if(p==='weekend'){const sat=(6-n.getDay()+7)%7||7;ev={d1:add(n.getDay()===6?0:sat),d2:add((n.getDay()===6?0:sat)+1),allday:true}}
+ else{closeSheet();openForm('events',null,{title:'Unterwegs',away:[me]});return}
+ const id=uid(),v={title:nm(me)+' unterwegs',...ev,away:[me],care:{},by:me,ts:Date.now()};closeSheet();await put('events',id,v);
+ const s=evStart(v),e=evEnd(v),g=gaps(today(),60).find(x=>x.s<e.getTime()&&x.e>s.getTime());
+ if(g)toastA('Achtung: '+[...g.who].map(nm).join(', ')+' wäre allein','Betreuung',()=>openForm('events',null,{title:'Betreuung',d1:ymd(new Date(g.s)),t1:ft(new Date(g.s)),d2:ymd(new Date(g.e)),t2:ft(new Date(g.e)),care:Object.fromEntries([...g.who].map(x=>[x,'sitter']))}),9000);
+ else toastA('Eingetragen: '+v.title,'Rückgängig',()=>del('events',id))}
+/* ================= Belegerkennung – läuft komplett auf dem Gerät (Tesseract, deutsches Modell) ================= */
+let ocrW=null,formExtra=null;
+function loadScript(src){return new Promise((res,rej)=>{if(window.Tesseract)return res();const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('script'));document.head.append(s)})}
+async function ocrWorker(prog){await loadScript('vendor/ocr/tesseract.min.js');
+ if(!ocrW){const base=new URL('vendor/ocr/',location.href).href;ocrW=await Tesseract.createWorker('deu',1,{workerPath:base+'worker.min.js',corePath:base+'core',langPath:base+'lang',gzip:true,logger:m=>prog&&prog(m)});
+  await ocrW.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'})}return ocrW}
+async function prepImg(file){const bmp=await createImageBitmap(file),sc=Math.min(2,1600/bmp.width),w=Math.round(bmp.width*sc),h=Math.round(bmp.height*sc);
+ const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);
+ const im=x.getImageData(0,0,w,h),d=im.data;let sum=0;for(let i=0;i<d.length;i+=4){const g=.299*d[i]+.587*d[i+1]+.114*d[i+2];d[i]=g;sum+=g}const avg=sum/(d.length/4);
+ for(let i=0;i<d.length;i+=4){let g=(d[i]-avg)*1.6+150;g=g<0?0:g>255?255:g;d[i]=d[i+1]=d[i+2]=g}x.putImageData(im,0,0);return c}
+const SHOPS=[
+ {k:'food',re:/\b(rewe|edeka|e center|aldi|lidl|netto|penny|kaufland|denn'?s|alnatura|bio ?company|basic|globus|norma|tegut|marktkauf|nahkauf|hofladen|wochenmarkt|bioladen|reformhaus)\b/i},
+ {k:'drug',re:/\b(dm[- ]?drogerie|dm|rossmann|m[üu]ller drogerie|budni)\b/i},
+ {k:'pets',re:/\b(fressnapf|futterhaus|zooplus|tierarzt|tierklinik|tierärzt\w*)\b/i},
+ {k:'fuel',re:/\b(aral|shell|esso|jet|totalenergies|agip|eni|avia|hem|orlen|tankstelle|super e10|diesel)\b/i},
+ {k:'home',re:/\b(ikea|obi|bauhaus|hornbach|toom|hagebau|poco|xxxlutz|höffner|tedi|action)\b/i},
+ {k:'health',re:/\b(apotheke|sanitätshaus|optiker|fielmann)\b/i},
+ {k:'eat',re:/\b(restaurant|ristorante|pizzeria|bistro|caf[eé]|bäckerei|backhaus|imbiss|döner|sushi|trattoria|gaststätte)\b/i},
+ {k:'move',re:/\b(bvg|deutsche bahn|db fernverkehr|s-bahn|mvg|hvv|flixbus|taxi)\b/i}];
+const KINDW={food:['lebensmittel','essen','einkauf','haushalt'],drug:['drogerie','haushalt','pflege'],pets:['tier','hund','katze'],fuel:['auto','fahrzeug','tank','mobil'],home:['haushalt','wohnen','einrichtung','möbel'],health:['gesundheit','apotheke','arzt'],eat:['ausgehen','restaurant','freizeit','essen'],move:['mobil','fahrt','verkehr','ticket']};
+const mKey=s=>String(s||'').toLowerCase().replace(/[^a-zäöüß0-9]+/g,' ').trim().split(' ').slice(0,2).join(' ');
+function parseReceipt(text){
+ const lines=text.split('\n').map(l=>l.replace(/[|_]+/g,' ').replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
+ const amts=l=>[...l.matchAll(/(-?\d{1,4}(?:[. ]\d{3})*[,.] ?\d{2})(?![\d%])/g)].map(m=>parseFloat(m[1].replace(/ /g,'').replace(/[.](?=\d{3}[,.])/g,'').replace(',','.'))).filter(x=>!isNaN(x));
+ const NOT=/mwst|ust|netto|steuer|rückgeld|zurück|gegeben|rabatt|pfand ?rück|bonus|punkte|payback/i;let total=null,sure=true;
+ for(const re of [/zu zahlen|endbetrag|gesamtbetrag|zahlbetrag/i,/\b(summe|gesamt|total)\b/i,/(girocard|ec[- ]?karte|kartenzahlung|bar(zahlung)?\b|visa|mastercard|maestro|apple pay|google pay)/i]){
+  for(const l of lines){if(re.test(l)&&!NOT.test(l)){const a=amts(l).filter(x=>x>0);if(a.length){total=a[a.length-1];break}}}if(total!=null)break}
+ if(total==null){const a=lines.filter(l=>!NOT.test(l)).flatMap(amts).filter(x=>x>0&&x<5000);if(a.length){total=Math.max(...a);sure=false}}
+ let date=null;for(const l of lines){const m=l.match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})\b/);if(m){let y=+m[3];if(y<100)y+=2000;if(+m[2]>=1&&+m[2]<=12&&+m[1]>=1&&+m[1]<=31&&y>2015&&y<2100){date=y+'-'+pad(m[2])+'-'+pad(m[1]);break}}}
+ const shop=SHOPS.find(s=>s.re.test(text)),sm=shop?text.match(shop.re)[0]:'';
+ let merchant=sm?sm.replace(/(^|\s)\S/g,c=>c.toUpperCase()):'';
+ if(!merchant)for(const l of lines.slice(0,6)){const letters=(l.match(/[a-zäöüß]/gi)||[]).length;if(letters>=3&&letters/l.length>.6&&!/kassenbon|beleg|rechnung|quittung|www|tel|str\.|straße|filiale|willkommen|^\d/i.test(l)){merchant=l.slice(0,40);break}}
+ const vat={};for(const l of lines){if(/mwst|ust|steuer|netto|%/i.test(l)){const p=l.match(/\b(7|19)\s?[,.]?\s?0{0,2}\s?%/);if(p){const a=amts(l).filter(x=>x>0);if(a.length)vat[p[1]]=Math.round(Math.min(...a)*100)/100}}}
+ const items=[],stop=lines.findIndex(l=>/\b(summe|gesamt|zu zahlen|total)\b/i.test(l));
+ for(const l of lines.slice(0,stop>0?stop:lines.length)){const m=l.match(/^(.{3,}?)\s+(-?\d{1,4}[,.]\d{2})\s*[A-Z12*]?\s*$/);if(m&&!NOT.test(l)&&/[a-zäöü]{2}/i.test(m[1]))items.push({t:m[1].replace(/\s*\d+\s*[xX*]\s*$/,'').slice(0,40),p:parseFloat(m[2].replace(',','.'))})}
+ return{merchant,kind:shop?.k||'',total,sure,date,vat,items:items.slice(0,40)}}
+function kontiere(r){const key=mKey(r.merchant),rule=key?S.rules.find(x=>x.key===key):null,o={};
+ if(rule){for(const k of['cat','for','veh','biz','split'])if(rule[k])o[k]=rule[k];o._learned=true;return o}
+ const W=KINDW[r.kind]||[];const bu=S.budgets.find(b=>W.some(w=>b.name.toLowerCase().includes(w)))||(r.kind==='pets'?S.budgets.find(b=>S.pets.some(p=>b.name.toLowerCase().includes(p.name.toLowerCase()))):null);if(bu)o.cat=bu.id;
+ if(r.kind==='pets'&&S.pets.length===1)o.for=S.pets[0].id;
+ if(r.kind==='fuel'&&mod('vehicles')&&S.vehicles.length===1)o.veh=S.vehicles[0].id;
+ return o}
+function ocrSheet(msg,pc){const p=$('#ocrp');if(p){p.textContent=msg;const b=$('#ocrb');if(b)b.style.width=(pc||0)+'%';return}
+ openSheet(`<h2>Bon wird gelesen<button class="x" data-close aria-label="Abbrechen">×</button></h2><p id="ocrp" class="mute">${esc(msg)}</p><div class="bar"><i id="ocrb" style="width:${pc||0}%"></i></div><p class="mute" style="margin-top:12px">Die Erkennung läuft nur auf diesem Gerät. Das Foto wird verschlüsselt als Beleg gespeichert.</p>`)}
+async function readBon(file,progress){
+ const st={'loading tesseract core':'Lade Erkennung','initializing tesseract':'Starte Erkennung','loading language traineddata':'Lade deutsches Sprachmodell','initializing api':'Starte Erkennung','recognizing text':'Lese Text'};
+ const w=await ocrWorker(m=>progress&&progress((st[m.status]||'Arbeite')+' …',Math.round((m.progress||0)*100)));
+ progress&&progress('Bereite Foto vor …',5);const img=await prepImg(file);const{data}=await w.recognize(img);return parseReceipt(data.text||'')}
+async function scanBon(file,pre={}){
+ ocrSheet('Lade Erkennung …',0);const up=upload(file);let r;
+ try{r=await readBon(file,(m,p)=>ocrSheet(m,p))}catch(e){closeSheet();toast('Belegerkennung hier nicht verfügbar – bitte Betrag selbst eintragen.');const ph=await up;openForm('expenses',null,{...pre});if(ph){formPhotos.push(ph);const b=$('#fph');if(b)b.innerHTML=phHTML(formPhotos,true)}return}
+ const k=kontiere(r),v={title:r.merchant||'Einkauf',amount:r.total??'',date:r.date||ymd(new Date()),...k,...pre,note:r.items.length?r.items.map(i=>i.t+' '+money(i.p)).join('\n'):''};
+ if(k._learned&&r.sure&&r.total!=null&&r.merchant){delete v._learned;const id=uid(),after=afterSave;closeSheet();const ph=await up;
+  const rec={...v,paidBy:me,split:v.split||'key',vat:Object.keys(r.vat).length?r.vat:null,items:r.items,ocr:true,by:me,ts:Date.now(),photos:ph?[ph]:[]};await put('expenses',id,rec);if(after)await after();
+  toastA(money(r.total)+' · '+r.merchant+' gespeichert','Ändern',()=>openForm('expenses',S.expenses.find(x=>x.id===id)),7000);return 'saved'}
+ closeSheet();openForm('expenses',null,v);
+ formExtra={merchantKey:mKey(r.merchant),vat:Object.keys(r.vat).length?r.vat:null,items:r.items,ocr:true};
+ const info=document.createElement('div');info.className='note';info.innerHTML=`<b>Erkannt:</b> ${esc(r.merchant||'Geschäft unklar')} · ${r.total!=null?money(r.total):'Betrag unklar'} · ${esc(r.date?fd(r.date):'Datum unklar')}${Object.keys(r.vat).length?' · MwSt '+Object.entries(r.vat).map(([p,a])=>p+' %: '+money(a)).join(', '):''}${k._learned?' · Zuordnung gelernt':k.cat?' · Topf vorgeschlagen':''}${!r.sure||r.total==null?'<br><b style="color:var(--coral)">Bitte Betrag prüfen.</b>':' – bitte kurz prüfen.'}`;
+ $('#frm').before(info);
+ const ph=await up;if(ph&&formSpec&&formCol==='expenses'){formPhotos.push(ph);const b=$('#fph');if(b)b.innerHTML=phHTML(formPhotos,true)}}
+async function scanIntoForm(file){const set=(k,v)=>{const e=document.getElementById('f_'+k);if(e&&v!=null&&v!==''){e.value=typeof v==='number'?String(v).replace('.',','):v;e.dispatchEvent(new Event('change',{bubbles:true}))}};
+ const lab=$('#scanlab'),say=t=>{if(lab)lab.firstChild.textContent=t};say('⏳ Lese Bon … ');const up=upload(file);
+ try{const r=await readBon(file,(m,p)=>say('⏳ '+m+' '+(p||0)+' % '));const k=kontiere(r);
+  if(!$('#f_title').value||$('#f_title').value==='Einkauf')set('title',r.merchant);set('amount',r.total);set('date',r.date);for(const f of['cat','for','veh','biz'])if(k[f]&&!document.getElementById('f_'+f)?.value)set(f,k[f]);
+  formExtra={merchantKey:mKey(r.merchant),vat:Object.keys(r.vat).length?r.vat:null,items:r.items,ocr:true};toast(r.total!=null?'Erkannt: '+money(r.total)+' – bitte prüfen':'Betrag nicht erkannt')}
+ catch{toast('Belegerkennung hier nicht verfügbar.')}
+ say('📷 Bon auslesen ');const ph=await up;if(ph&&formSpec){formPhotos.push(ph);const b=$('#fph');if(b)b.innerHTML=phHTML(formPhotos,true)}}
+async function learnRule(e){if(!e||!formExtra?.merchantKey)return;const key=formExtra.merchantKey,ex=S.rules.find(x=>x.key===key),r={key,cat:e.cat||'',for:e.for||'',veh:e.veh||'',biz:e.biz||'',split:e.split||'key'};
+ if(ex&&['cat','for','veh','biz','split'].every(k=>(ex[k]||'')===(r[k]||'')))return;await put('rules',ex?.id||uid(),r)}
+
+/* ================= Import: Kontoauszüge (CSV/CAMT), Splitwise, Goodbudget, Kalender (.ics) – alles lokal ================= */
+let IMP=null;
+const fnv=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
+async function readText(file){const b=new Uint8Array(await file.arrayBuffer());try{return new TextDecoder('utf-8',{fatal:true}).decode(b).replace(/^\uFEFF/,'')}catch{return new TextDecoder('windows-1252').decode(b)}}
+function csvParse(text){const first=text.split(/\r?\n/).slice(0,15).join('\n'),cnt=c=>(first.match(new RegExp('\\'+c,'g'))||[]).length,del=[';',',','\t'].sort((a,b)=>cnt(b)-cnt(a))[0];
+ const rows=[];let row=[],f='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===del){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}
+ if(f||row.length){row.push(f);rows.push(row)}return rows.map(r=>r.map(x=>x.trim())).filter(r=>r.some(x=>x))}
+function numDE(s){s=String(s||'').replace(/[€\s]|EUR/gi,'');if(!s)return NaN;const neg=/^-|-$|^\(.*\)$/.test(s);s=s.replace(/[-+()]/g,'');const lc=s.lastIndexOf(','),ld=s.lastIndexOf('.');
+ if(lc>-1&&ld>-1)s=lc>ld?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(lc>-1)s=s.replace(/\./g,'').replace(',','.');else if(ld>-1&&/\.\d{3}$/.test(s)&&(s.match(/\./g)||[]).length>=1&&!/\.\d{1,2}$/.test(s))s=s.replace(/\./g,'');
+ const n=parseFloat(s);return isNaN(n)?NaN:(neg?-n:n)}
+function dateAny(s){s=String(s||'').trim();let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3];m=s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return y+'-'+pad(m[2])+'-'+pad(m[1])}
+ m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return y+'-'+pad(m[1])+'-'+pad(m[2])}return ''}
+function detectImport(name,text){const low=name.toLowerCase();
+ if(/\.ics$/.test(low)||/BEGIN:VCALENDAR/.test(text))return{kind:'ics',events:icsParse(text)};
+ if(/^\s*\{/.test(text)){try{const j=JSON.parse(text);if(j.type==='zuhause-paket')return{kind:'paket',data:j}}catch{}}
+ if(/<Document[\s>][\s\S]*camt\.05[234]/i.test(text)||/<BkToCstmrStmt>/.test(text)){const tx=camtParse(text);return{kind:'bank',fmt:'CAMT',tx,acct:tx.acct,bal:tx.bal}}
+ const rows=csvParse(text);if(!rows.length)return null;const H=rows[0].map(h=>h.toLowerCase());
+ if(H[0]==='date'&&H.includes('description')&&H.includes('cost')&&H.includes('currency'))return{kind:'splitwise',rows,persons:rows[0].slice(5)};
+ if(H.includes('envelope')&&H.includes('amount')&&H.includes('name'))return{kind:'goodbudget',rows};
+ const tx=bankCsv(rows);return tx&&tx.length?{kind:'bank',fmt:'CSV',tx,acct:tx.acct,bal:tx.bal}:null}
+function bankCsv(rows){let hi=rows.findIndex(r=>{const l=r.map(x=>x.toLowerCase());return l.some(x=>/buchung|datum|date|valuta/.test(x))&&l.some(x=>/betrag|umsatz|amount|soll|haben/.test(x))});if(hi<0)return null;
+ const H=rows[hi].map(x=>x.toLowerCase().replace(/[^a-zäöüß/ ()]/g,'').trim()),f=(re,not)=>H.findIndex(h=>re.test(h)&&!(not&&not.test(h)));
+ const di=[f(/^buchungstag|^buchungsdatum|^buchung$/),f(/^datum|^date|booking/),f(/valuta|wertstellung/)].find(i=>i>-1),ai=f(/betrag|umsatz|amount/,/saldo|ursprung|fremd/),si=f(/^soll$/),hb=f(/^haben$/),sh=f(/^s ?\/ ?h$|soll ?\/ ?haben|^sh$/),
+  ni=f(/begünstigt|beguenstigt|zahlungsempf|empfänger|empfaenger|auftraggeber|zahlungspflichtig|gegenpartei|counterparty|payee|^name/),pi=f(/verwendungszweck|beschreibung|description|reference|zweck/),ti=f(/buchungstext|vorgang|umsatzart|transaktionstyp|type/);
+ if(di<0||(ai<0&&si<0))return null;const out=[],bi=f(/saldo|kontostand/),oi=f(/auftragskonto|^konto$|eigene iban|kontonummer des kontos/);let bal=null,acct='';
+ for(const r of rows.slice(0,hi)){const l=r.join(' ');if(!acct){const m=l.match(/\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,4})?)\b/);if(m)acct=m[1].replace(/ /g,'')}if(/kontostand|saldo/i.test(l)){const nums=r.map(numDE).filter(x=>!isNaN(x)),d=r.map(dateAny).find(Boolean)||(l.match(/\d{1,2}\.\d{1,2}\.\d{2,4}/)||[])[0];if(nums.length)bal={amount:nums[nums.length-1],date:d?dateAny(d)||d:''}}}
+ for(const r of rows.slice(hi+1)){const date=dateAny(r[di]);if(!date)continue;let a=ai>-1?numDE(r[ai]):(numDE(r[hb])||0)-(numDE(r[si])||0);if(isNaN(a))continue;if(sh>-1&&/^s/i.test(r[sh]||''))a=-Math.abs(a);if(!acct&&oi>-1&&r[oi])acct=r[oi].replace(/ /g,'');
+  const sal=bi>-1?numDE(r[bi]):NaN;if(!isNaN(sal)&&(!bal||!bal.fromRow||date>bal.date))bal={amount:sal,date,fromRow:1};
+  out.push({date,amount:Math.round(a*100)/100,name:(ni>-1?r[ni]:'')||'',memo:[pi>-1?r[pi]:'',ti>-1?r[ti]:''].filter(Boolean).join(' · ')})}
+ out.acct=acct;out.bal=bal;return out}
+function camtParse(xml){const doc=new DOMParser().parseFromString(xml,'application/xml'),q=(el,path)=>{let e=el;for(const p of path.split('/')){e=e&&[...e.children].find(c=>c.localName===p);if(!e)return ''}return e.textContent.trim()};
+ const st=doc.getElementsByTagNameNS('*','Stmt')[0]||doc.getElementsByTagNameNS('*','Rpt')[0],acct=st?q(st,'Acct/Id/IBAN'):'';let bal=null;
+ for(const b of doc.getElementsByTagNameNS('*','Bal')){if(['CLBD','CLAV','ITBD'].includes(q(b,'Tp/CdOrPrtry/Cd'))&&!bal){const a=parseFloat(q(b,'Amt'));if(!isNaN(a))bal={amount:(q(b,'CdtDbtInd')==='DBIT'?-1:1)*a,date:dateAny(q(b,'Dt/Dt')||q(b,'Dt/DtTm'))}}}
+ const L=[...doc.getElementsByTagNameNS('*','Ntry')].map(n=>{const a=numDE(q(n,'Amt').replace('.',','))||parseFloat(q(n,'Amt')),cd=q(n,'CdtDbtInd'),tx=[...n.getElementsByTagNameNS('*','TxDtls')][0]||n;
+  const nm=cd==='DBIT'?(q(tx,'RltdPties/Cdtr/Nm')||q(tx,'RltdPties/Cdtr/Pty/Nm')):(q(tx,'RltdPties/Dbtr/Nm')||q(tx,'RltdPties/Dbtr/Pty/Nm'));
+  return{date:dateAny(q(n,'BookgDt/Dt')||q(n,'BookgDt/DtTm')||q(n,'ValDt/Dt')),amount:Math.round((cd==='DBIT'?-1:1)*Math.abs(parseFloat(q(n,'Amt'))||a)*100)/100,name:nm,memo:[...tx.getElementsByTagNameNS('*','Ustrd')].map(x=>x.textContent.trim()).join(' ')||q(n,'AddtlNtryInf')}}).filter(t=>t.date&&!isNaN(t.amount));L.acct=acct;L.bal=bal;return L}
+function icsParse(t){const L=t.replace(/\r?\n[ \t]/g,'').split(/\r?\n/),out=[];let ev=null;
+ const dt=v=>{const m=String(v).match(/(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?(Z)?/);if(!m)return null;if(m[6]){const d=new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]));return{d:ymd(d),t:ft(d),all:false}}return{d:m[1]+'-'+m[2]+'-'+m[3],t:m[4]?m[4]+':'+m[5]:'',all:!m[4]}};
+ const un=s=>s.replace(/\\n/gi,'\n').replace(/\\([,;\\])/g,'$1');
+ for(const l of L){if(l==='BEGIN:VEVENT')ev={};else if(l==='END:VEVENT'){if(ev&&ev.s)out.push(ev);ev=null}else if(ev){const i=l.indexOf(':'),k=l.slice(0,i).split(';')[0].toUpperCase(),v=l.slice(i+1);
+  if(k==='DTSTART')ev.s=dt(v);else if(k==='DTEND')ev.e=dt(v);else if(k==='SUMMARY')ev.title=un(v);else if(k==='DESCRIPTION')ev.note=un(v);else if(k==='LOCATION')ev.loc=un(v);else if(k==='UID')ev.uid=v;else if(k==='RRULE')ev.rr=true}}
+ return out}
+/* Vorschläge für Kontoauszüge: gelernte Regeln, Verträge, Geschäfte, Dubletten */
+const CATW=[[/\bmiete\b|hausverwaltung|wohnungsbau|vonovia|deutsche wohnen|gewobag|degewo/i,['miete','wohnen']],[/stadtwerke|strom|gasag|vattenfall|e\.on|eon\b|lichtblick|naturstrom|wasserbetriebe|ökostrom|oekostrom/i,['strom','energie','nebenkosten','wohnen']],
+ [/versicherung|allianz|huk|ergo|axa|devk|generali|signal iduna|barmenia|uelzener|agila|haftpflicht/i,['versicherung']],[/telekom|vodafone|o2|telefonica|1&1|congstar|freenet|pyur|netcologne/i,['handy','internet','telefon','kommunikation']],
+ [/kita|kindergarten|schule|hort|musikschule|sportverein/i,['kinder','kita','schule','bildung']],[/netflix|spotify|disney|amazon prime|apple\.com|youtube|dazn|audible/i,['abo','streaming','freizeit','unterhaltung']],
+ [/rundfunk|beitragsservice|gez/i,['rundfunk','wohnen','fixkosten']],[/tierarzt|tierklinik|fressnapf|futterhaus|zooplus|hundesteuer/i,['tier','hund','katze']],[/bvg|deutsche bahn|db vertrieb|mvg|hvv|tanken|aral|shell|esso|kfz|werkstatt|atu\b/i,['auto','mobil','fahrzeug','verkehr']]];
+function guessCat(txt){for(const[re,w]of CATW)if(re.test(txt)){const b=S.budgets.find(b=>w.some(x=>b.name.toLowerCase().includes(x)));if(b)return b.id}return ''}
+const memberIn=txt=>adults().find(a=>a.name.length>=3&&new RegExp('\\b'+a.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(txt));
+function suggestTx(t,owner){const key=mKey(t.name||t.memo),rule=S.rules.find(r=>r.key===key),txt=(t.name+' '+t.memo),shared=owner==='konto',o={use:false,why:'',title:t.name||t.memo.slice(0,40)||'Umsatz',cat:'',split:shared?'key':owner,biz:'',veh:'',for:''};
+ const who=memberIn(t.name)||memberIn(t.memo);
+ if(t.amount>=0){
+  if(S.income.some(i=>Math.abs(num(i.amount)-t.amount)<.01&&Math.abs(pd(i.date)-pd(t.date))<=3*864e5)){o.why='schon erfasst';return o}
+  if(shared){if(who){o.kind='dep';o.from=who.id;o.title='Einzahlung '+who.name;o.use=true;o.why='Einzahlung von '+who.name}else{o.kind='inc';o.use=true;o.why='Eingang'}}
+  else if(who&&who.id!==owner){o.kind='settle';o.from=who.id;o.to=owner;o.title='Ausgleich von '+who.name;o.use=!S.expenses.some(e=>e.settle&&Math.abs(num(e.amount)-t.amount)<.01&&Math.abs(pd(e.date)-pd(t.date))<=5*864e5);o.why=o.use?'Ausgleich erkannt':'Ausgleich schon erfasst'}
+  else{o.kind='inc';o.why='Eingang (privat)'}
+  return o}
+ if(!shared&&who&&who.id!==owner){o.kind='settle';o.from=owner;o.to=who.id;o.title='Ausgleich an '+who.name;o.use=!S.expenses.some(e=>e.settle&&Math.abs(num(e.amount)+t.amount)<.01&&Math.abs(pd(e.date)-pd(t.date))<=5*864e5);o.why=o.use?'Ausgleich erkannt':'Ausgleich schon erfasst';return o}
+ const dup=S.expenses.find(e=>!e.settle&&Math.abs(num(e.amount)-Math.abs(t.amount))<.01&&Math.abs(pd(e.date)-pd(t.date))<=3*864e5);if(dup){o.why='schon erfasst: '+(dup.title||'');return o}
+ const lt=txt.toLowerCase(),con=S.contracts.find(c=>Math.abs(num(c.cost)-Math.abs(t.amount))<.01&&[c.title,c.provider].filter(Boolean).some(w=>lt.includes(String(w).toLowerCase().split(' ')[0])));
+ if(con){o.title=con.title;o.con=con.id;o.split=con.share||'key';o.cat=con.cat||guessCat(txt);o.biz=con.biz||'';if(con.book&&!shared){o.why='Vertrag – wird schon automatisch gebucht';return o}o.use=true;o.why='Vertrag erkannt';return o}
+ const loan=S.loans.find(l=>!l._priv&&Math.abs(num(l.rate)-Math.abs(t.amount))<.01&&lt.includes(String(l.lender||l.title).toLowerCase().split(' ')[0]));if(loan){o.title='Rate: '+loan.title;o.split=loan.share||'key';if(loan.book&&!shared){o.why='Kreditrate – wird schon gebucht';return o}o.use=true;o.why='Kreditrate erkannt';return o}
+ if(rule){for(const k of['cat','for','veh','biz','split'])if(rule[k])o[k]=rule[k];if(shared)o.split='key';o.use=shared||rule.imp!=='no';o.why=rule.imp==='no'&&!shared?'gelernt: privat':'gelernt';return o}
+ const shop=SHOPS.find(s=>s.re.test(lt));if(shop){const k=kontiere({merchant:t.name,kind:shop.k});Object.assign(o,k);delete o._learned}
+ if(!o.cat)o.cat=guessCat(txt);
+ if(shared){o.use=true;o.why=o.cat?'Topf erkannt':'bitte Topf wählen'}else if(shop&&['food','drug','pets','home'].includes(shop.k)){o.split='key';o.use=true;o.why='typisch gemeinsam'}else if(o.cat)o.why='Vorschlag'
+ return o}
+function accOwner(a){return !a?null:a._priv?me:(a.owner&&a.owner!=='alle'?a.owner:'konto')}
+function impStart(file){readText(file).then(text=>{const d=detectImport(file.name,text);
+ if(!d){toast('Dieses Format kenne ich nicht. Bitte CSV, CAMT (XML) oder .ics verwenden.');return}
+ IMP={...d,file:file.name,owner:me,acc:''};
+ if(d.kind==='bank'){const h=d.acct?fnv('iban:'+d.acct):'',a=h&&S.accounts.find(x=>x.ibanH===h);IMP.ibanH=h;if(a){IMP.acc=a.id;IMP.owner=accOwner(a)}IMP.sug=d.tx.slice(0,400).map(t=>suggestTx(t,IMP.owner))}
+ if(d.kind==='splitwise')IMP.map=Object.fromEntries(d.persons.map((p,i)=>[p,(members().find(m=>m.name.toLowerCase().split(' ')[0]===p.toLowerCase().split(' ')[0])||adults()[i]||{}).id||'']));
+ if(d.kind==='goodbudget')IMP.payer=me;
+ render();scrollTo(0,0)})}
+const selO=(o,v,attr)=>`<select class="inl" ${attr}>${o.map(([k,l])=>`<option value="${esc(k)}"${String(v)===String(k)?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
+V.import=()=>{const intro=card('Daten importieren',`<p>Alles wird <b>nur auf diesem Gerät</b> gelesen. Die Datei selbst wird nicht gespeichert, nur was du übernimmst – verschlüsselt.</p>
+ <label class="btn">Datei auswählen<input type="file" accept=".csv,.txt,.xml,.ics,.json,text/csv,text/calendar,application/xml,application/json" hidden data-impfile></label>
+ <h3 style="margin-top:18px">Was geht</h3><dl class="facts"><dt>Kontoauszug</dt><dd>CSV oder CAMT (XML) aus dem Online-Banking</dd><dt>Splitwise</dt><dd>Gruppe → Einstellungen → „Export as spreadsheet“ (CSV)</dd><dt>Goodbudget</dt><dd>Im Browser: Transaktionen → „Export CSV“</dd><dt>Kalender</dt><dd>.ics-Datei (z. B. aus TimeTree, Google, Outlook)</dd><dt>Mitnahme-Paket</dt><dd>aus einem früheren Haushalt (Auszug/Trennung)</dd></dl>`);
+ if(!IMP)return intro;
+ const back=`<div class="acts" style="margin-top:0"><button class="btn ghost sm" data-impcancel>‹ Andere Datei</button></div>`;
+ if(IMP.kind==='bank'){const S2=IMP.sug,T=IMP.tx,useN=S2.filter(s=>s.use).length,sum=S2.reduce((s,x,i)=>s+(x.use?Math.abs(T[i].amount):0),0);
+  return back+card('Kontoauszug ('+esc(IMP.fmt)+')',`<p class="mute">${T.length} Umsätze${T.length>400?' – die ersten 400 werden angezeigt':''}. Vorausgewählt ist, was nach gemeinsamen Ausgaben aussieht. Private Umsätze einfach nicht anhaken – sie werden nirgends gespeichert. Die App merkt sich deine Auswahl pro Empfänger.</p>
+   <div class="form">${mod('accounts')?`<label class="fld"><span>Zu welchem Konto in der App?</span>${selO([['','– keinem (nur Umsätze)'],...S.accounts.filter(a=>!a._priv||PKEY).map(a=>[a.id,(a._priv?'🔒 ':'')+a.title+' · '+nm(a.owner||'alle')]),['new','+ Neues Konto anlegen']],IMP.acc,'data-impacc')}</label>${IMP.acc==='new'?`<label class="fld half"><span>Name des Kontos</span><input class="inl" id="imp_accname" value="${esc(IMP.owner==='konto'?'Gemeinschaftskonto':'Girokonto '+nm(IMP.owner))}"></label>`:''}`:''}
+   ${!IMP.acc||IMP.acc==='new'?`<label class="fld half"><span>Wessen Konto?</span>${selO([...A(),['konto','Gemeinsames Konto']],IMP.owner,'data-impowner')}</label>`:''}</div>
+   ${IMP.bal?`<p><b>Kontostand laut Auszug: ${money(IMP.bal.amount)}</b>${IMP.bal.date?' (Stand '+esc(fd(IMP.bal.date))+')':''}${IMP.acc?' – wird beim Übernehmen beim Konto eingetragen.':mod('accounts')?' – Konto wählen, dann wird er übernommen.':''}</p>`:''}
+   ${IMP.owner==='konto'?'<p class="mute">Gemeinsames Konto: alle Umsätze sind vorausgewählt. Einzahlungen von euch werden der Person zugeordnet.</p>':'<p class="mute">Überweisungen zwischen euch werden als Ausgleich erkannt.</p>'}`)
+  +`<div class="card">${S2.map((s,i)=>{const t=T[i];return `<div class="irow${s.use?' on':''}" data-ii="${i}"><label class="ihead"><input type="checkbox" data-iuse${s.use?' checked':''}><span class="t"><b>${esc(s.title)}</b><span class="mute">${esc(fd(t.date))}${t.memo?' · '+esc(t.memo.slice(0,70)):''}</span></span><b class="amt"${t.amount>0?' style="color:var(--ok)"':''}>${money(t.amount)}</b></label>
+   ${t.amount<0&&s.kind!=='settle'?`<div class="iopts"><input class="inl" data-if="title" value="${esc(s.title)}">${selO([['','Kein Topf'],...S.budgets.map(b=>[b.id,b.name])],s.cat,'data-if="cat"')}${selO([['key','Gemeinsam (Schlüssel)'],...adults().map(a=>[a.id,'Nur '+a.name])],s.split,'data-if="split"')}${mod('biz')&&S.biz.length?selO([['','Haushalt'],...S.biz.map(b=>[b.id,b.title])],s.biz,'data-if="biz"'):''}${s.why?`<span class="pill">${esc(s.why)}</span>`:''}</div>`:s.why?`<div class="iopts"><span class="pill">${esc(s.why)}</span></div>`:''}</div>`}).join('')}</div>
+   <div class="card sticky-imp" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px"><b>${useN} Umsätze · ${money(sum)}</b><button class="btn" data-impgo>Übernehmen</button></div>`}
+ if(IMP.kind==='splitwise'){const R=IMP.rows.slice(1).filter(r=>dateAny(r[0])),bal=IMP.rows.find(r=>/total balance/i.test(r[1]||''));
+  return back+card('Splitwise',`<p>${R.length} Einträge gefunden. Wer ist wer?</p>${IMP.persons.map(p=>`<div class="pctrow"><span>${esc(p)}</span>${selO([['','– ignorieren'],...A()],IMP.map[p],`data-impmap="${esc(p)}"`)}</div>`).join('')}
+   ${bal?`<p class="mute">Saldo laut Splitwise: ${IMP.persons.map((p,i)=>esc(p)+' '+money(numDE(bal[5+i]))).join(', ')}</p>`:''}
+   <label class="chk"><input type="checkbox" id="imp_hist" checked> Alle Ausgaben übernehmen (für Auswertungen). Ohne Haken wird nur der offene Saldo übernommen.</label>
+   <div class="acts"><button class="btn" data-impgo>Übernehmen</button></div><p class="mute">Beträge in anderen Währungen als EUR werden übersprungen. Doppelt importieren ist ausgeschlossen.</p>`)}
+ if(IMP.kind==='goodbudget'){const R=IMP.rows.slice(1),H=IMP.rows[0].map(h=>h.toLowerCase()),ei=H.indexOf('envelope'),envs=[...new Set(R.map(r=>(r[ei]||'').split('|')[0].trim()).filter(Boolean))];
+  return back+card('Goodbudget',`<p>${R.length} Buchungen, ${envs.length} Umschläge: ${esc(envs.slice(0,12).join(', '))}${envs.length>12?' …':''}</p>
+   <div class="form"><label class="fld"><span>Wer hat bezahlt?</span>${selO([['konto','Gemeinsame Kasse'],...A()],IMP.payer,'data-imppayer')}</label>
+   <label class="chk"><input type="checkbox" id="imp_env" checked> Umschläge als Töpfe anlegen (Monatsbetrag setzt ihr danach selbst)</label><label class="chk"><input type="checkbox" id="imp_inc"> Einnahmen/Auffüllungen auch übernehmen</label></div>
+   <div class="acts"><button class="btn" data-impgo>Übernehmen</button></div>`)}
+ if(IMP.kind==='paket'){const D=IMP.data,c=Object.entries(D.items||{}).filter(([,v])=>v.length);return back+card('Mitnahme-Paket von '+esc(D.person),`<p>Vom ${esc(fd(D.date))}: ${c.map(([k,v])=>v.length+' '+({contracts:'Verträge',loans:'Kredite',recurring:'Daueraufträge',accounts:'Konten',vehicles:'Fahrzeuge',pets:'Tiere',docs:'Dokumente'}[k]||k)).join(', ')||'leer'}. Dateien werden mit eurem Schlüssel neu verschlüsselt.</p><div class="acts"><button class="btn" data-impgo>Übernehmen</button></div>`)}
+ if(IMP.kind==='ics'){const E=IMP.events,fut=E.filter(e=>e.s.d>=ymd(new Date())).length,rr=E.filter(e=>e.rr).length;
+  return back+card('Kalender',`<p>${E.length} Termine, davon ${fut} in der Zukunft.${rr?` ${rr} davon wiederholen sich – übernommen wird jeweils der erste Termin.`:''}</p>
+   <label class="chk"><input type="checkbox" id="imp_fut" checked> Nur kommende Termine</label>
+   <div class="form"><label class="fld"><span>Wer ist bei diesen Terminen nicht zuhause?</span><div class="chips">${ALLM().map(([id,n])=>`<label class="chip"><input type="checkbox" data-impaway value="${esc(id)}"> ${esc(n)}</label>`).join('')}</div></label></div>
+   <div class="acts"><button class="btn" data-impgo>Übernehmen</button></div><p class="mute">Ihr könnt jeden Termin danach noch anpassen.</p>`)}
+ return intro};
+function bulk(col,items){if(!items.length)return 0;let n=0;DATA[col]={...(DATA[col]||{})};for(const[id,v]of items){if(DATA[col][id]&&!DATA[col][id]._del)continue;DATA[col][id]={...v,...(col==='expenses'&&isKey(v)&&!v.kw?{kw:weights()}:{}),_u:Date.now(),_by:me};n++}return n}
+async function impGo(){const k=IMP.kind,src=IMP.file;let n=0;const ch=new Set();
+ if(k==='paket'){const d=IMP.data;IMP=null;return importPaket(d)}
+ if(k==='bank'){const rules=[],own=IMP.owner;IMP.tx.slice(0,400).forEach((t,i)=>{const s=IMP.sug[i],key=mKey(t.name||t.memo);
+   if(t.amount<0&&key&&!s.kind&&!s.why.startsWith('schon')&&!/wird schon/.test(s.why))rules.push([key,s]);
+   if(!s.use)return;const id='imp-'+fnv(t.date+t.amount+t.name+t.memo),base={date:t.date,note:t.memo,imported:'bank',by:me,ts:Date.now()};
+   if(s.kind==='settle'){n+=bulk('expenses',[[id,{...base,title:'Ausgleich',settle:true,amount:Math.abs(t.amount),paidBy:s.from,split:s.to,photos:[]}]]);ch.add('expenses')}
+   else if(t.amount<0){n+=bulk('expenses',[[id,{...base,title:s.title,amount:Math.abs(t.amount),paidBy:own,split:own==='konto'?'key':s.split,cat:s.cat,biz:s.biz,con:s.con||'',photos:[]}]]);ch.add('expenses')}
+   else{n+=bulk('income',[[id,{...base,title:s.title,amount:t.amount,from:s.kind==='dep'?s.from:(own==='konto'?'extern':own),biz:s.biz}]]);ch.add('income')}});
+  const seen=new Set();for(const[key,s]of rules){if(seen.has(key))continue;seen.add(key);const ex=S.rules.find(r=>r.key===key),r={key,cat:s.cat||'',split:own==='konto'?(ex?.split||'key'):(s.split||'key'),biz:s.biz||'',for:s.for||'',veh:s.veh||'',imp:own==='konto'?(ex?.imp||'yes'):(s.use?'yes':'no')};
+   if(!ex||['cat','split','biz','imp'].some(x=>(ex[x]||'')!==(r[x]||''))){DATA.rules={...(DATA.rules||{}),[ex?.id||uid()]:{...r,_u:Date.now(),_by:me}};ch.add('rules')}}
+  if(IMP.acc&&mod('accounts')){let a=IMP.acc==='new'?null:S.accounts.find(x=>x.id===IMP.acc);const col=a?._priv?'priv:accounts':'accounts',id=a?.id||uid();
+   const nv={...(a||{title:$('#imp_accname')?.value.trim()||'Konto',kind:'Girokonto',owner:own==='konto'?'alle':own,ts:Date.now()}),ibanH:IMP.ibanH||a?.ibanH||''};delete nv.id;delete nv._priv;
+   if(IMP.bal&&(!a?.asOf||!IMP.bal.date||IMP.bal.date>=a.asOf)){nv.balance=Math.round(IMP.bal.amount*100)/100;nv.asOf=IMP.bal.date||ymd(new Date());nv.hist=[...(a?.hist||[]),{d:nv.asOf,b:nv.balance}].slice(-24)}
+   DATA[col]={...(DATA[col]||{}),[id]:{...nv,_u:Date.now(),_by:me}};ch.add(col)}}
+ if(k==='splitwise'){const P=IMP.persons,hist=$('#imp_hist')?.checked;const rows=IMP.rows.slice(1).filter(r=>dateAny(r[0])&&(!r[4]||/^eur$/i.test(r[4])));
+  if(!hist){const bal=IMP.rows.find(r=>/total balance/i.test(r[1]||''))||(()=>{const t=P.map(()=>0);for(const r of rows)P.forEach((p,i)=>t[i]+=numDE(r[5+i])||0);return[0,0,0,0,0,...t]})();
+   const net={};P.forEach((p,i)=>{const m=IMP.map[p];if(m)net[m]=(net[m]||0)+(numDE(bal[5+i])||0)});const pos=Object.entries(net).filter(([,v])=>v>.009),neg=Object.entries(net).filter(([,v])=>v<-.009);
+   for(const[c,v]of pos)for(const[d,w]of neg){const x=Math.min(v,-w);if(x<.01)continue;n+=bulk('expenses',[['imp-sw-bal-'+fnv(c+d+x+src),{title:'Saldo aus Splitwise',amount:Math.round(x*100)/100,date:ymd(new Date()),paidBy:c,split:'abs',shares:{[d]:Math.round(x*100)/100},imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}ch.add('expenses')}
+  else for(const r of rows){const cost=numDE(r[3]);if(!(cost>0))continue;const nets={};P.forEach((p,i)=>{const m=IMP.map[p];if(m)nets[m]=(nets[m]||0)+(numDE(r[5+i])||0)});const ids=Object.keys(nets);if(!ids.length)continue;
+   const payer=ids.sort((a,b)=>nets[b]-nets[a])[0],pay=/payment/i.test(r[2]||''),id='imp-sw-'+fnv(r.join('|'));
+   if(pay){const to=ids.sort((a,b)=>nets[a]-nets[b])[0];n+=bulk('expenses',[[id,{title:'Ausgleich (Splitwise)',settle:true,amount:cost,paidBy:payer,split:to,date:dateAny(r[0]),imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}
+   else{const sh={};for(const m of ids)if(m!==payer)sh[m]=Math.round(-nets[m]*100)/100;sh[payer]=Math.round((cost-nets[payer])*100)/100;const cat=S.budgets.find(b=>b.name.toLowerCase()===String(r[2]).toLowerCase())?.id||'';
+    n+=bulk('expenses',[[id,{title:r[1]||'Ausgabe',amount:cost,date:dateAny(r[0]),paidBy:payer,split:'abs',shares:sh,cat,note:r[2]?'Kategorie: '+r[2]:'',imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}}
+  ch.add('expenses')}
+ if(k==='goodbudget'){const H=IMP.rows[0].map(h=>h.toLowerCase()),c=x=>H.indexOf(x),mk=$('#imp_env')?.checked,inc=$('#imp_inc')?.checked,bud={};
+  for(const b of S.budgets)bud[b.name.toLowerCase()]=b.id;
+  for(const r of IMP.rows.slice(1)){const env=(r[c('envelope')]||'').split('|')[0].trim(),a=numDE(r[c('amount')]),d=dateAny(r[c('date')]);if(!d||isNaN(a))continue;
+   if(env&&mk&&!bud[env.toLowerCase()]&&!/unallocated|nicht zugeteilt/i.test(env)){const id=uid();bud[env.toLowerCase()]=id;bulk('budgets',[[id,{name:env,monthly:0,ts:Date.now()}]]);ch.add('budgets')}
+   const id='imp-gb-'+fnv(r.join('|'));
+   if(a<0){n+=bulk('expenses',[[id,{title:r[c('name')]||env||'Ausgabe',amount:-a,date:d,paidBy:IMP.payer,split:'key',cat:bud[env.toLowerCase()]||'',note:r[c('notes')]||'',imported:'goodbudget',by:me,ts:Date.now(),photos:[]}]]);ch.add('expenses')}
+   else if(inc&&a>0){n+=bulk('income',[[id,{title:r[c('name')]||'Einnahme',amount:a,date:d,from:IMP.payer==='konto'?'extern':IMP.payer,cat:bud[env.toLowerCase()]||'',by:me,ts:Date.now()}]]);ch.add('income')}}}
+ if(k==='ics'){const fut=$('#imp_fut')?.checked,away=[...document.querySelectorAll('[data-impaway]:checked')].map(x=>x.value),t=ymd(new Date());
+  for(const e of IMP.events){if(fut&&e.s.d<t)continue;const id='imp-ics-'+fnv((e.uid||'')+e.s.d+e.s.t+(e.title||''));
+   n+=bulk('events',[[id,{title:e.title||'Termin',allday:e.s.all,d1:e.s.d,t1:e.s.t,d2:e.e?.d||e.s.d,t2:e.e?.t||'',away,care:{},note:[e.loc,e.note].filter(Boolean).join('\n').slice(0,500),imported:'ics',by:me,ts:Date.now()}]])}ch.add('events')}
+ const acc=k==='bank'&&IMP?.acc;IMP=null;rebuild();for(const c of ch)await save(c);toast(n?n+' Einträge übernommen':'Nichts Neues – alles schon vorhanden');location.hash=k==='ics'?'kalender':acc?'konten':'geld'}
+/* ================= Export: Kalender & Sicherung ================= */
+function download(name,text,type){const b=new Blob([text],{type}),f=new File([b],name,{type});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).catch(()=>{});return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.append(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(a.href)},4000)}
+function ics(){
+ const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Zuhause//DE','CALSCALE:GREGORIAN','X-WR-CALNAME:Zuhause'];
+ const ie=s=>String(s||'').replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m).replace(/\n/g,'\\n');
+ const dt=d=>d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'T'+pad(d.getHours())+pad(d.getMinutes())+'00',dd=d=>d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+ const ev=(id,title,s,e,all,desc,alarmMin)=>{L.push('BEGIN:VEVENT','UID:'+id+'@zuhause','DTSTAMP:'+stamp,all?'DTSTART;VALUE=DATE:'+dd(s):'DTSTART:'+dt(s),all?'DTEND;VALUE=DATE:'+dd(e):'DTEND:'+dt(e),'SUMMARY:'+ie(title));if(desc)L.push('DESCRIPTION:'+ie(desc));
+  if(alarmMin!=null)L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+ie(title),'TRIGGER:-PT'+alarmMin+'M','END:VALARM');L.push('END:VEVENT')};
+ const t=today(),day=(id,title,s,desc,al)=>{const d=pd(s);if(isNaN(d)||d<t)return;const e=new Date(d);e.setDate(e.getDate()+1);ev(id,title,d,e,true,desc,al)};
+ for(const e of S.events){if(e.work)continue;const s=evStart(e),x=evEnd(e);if(x<t)continue;ev(e.id,e.title,s,x,!!e.allday,((e.away||[]).length?'Weg: '+e.away.map(nm).join(', ')+'. ':'')+(e.note||''),e.allday?null:60)}
+ for(const c of S.contracts){const n=cNext(c);if(n)day('k-'+c.id,'Letzter Kündigungstag: '+c.title,ymd(n.notice),c.provider||'',60*24*14)}
+ for(const x of S.docs)day('doc-'+x.id,'Läuft ab: '+x.title,x.expires,x.kind||'',60*24*(+x.remind||30));
+ for(const v of S.vehicles)for(const[k,l]of[['tuev','TÜV'],['service','Inspektion'],['tires','Reifenwechsel']])day('veh-'+v.id+k,l+': '+v.title,v[k],v.plate||'',60*24*14);
+ for(const p of S.pets)for(const[k,l]of[['vacc','Impfung'],['worm','Wurmkur / Zeckenschutz']])day('pet-'+p.id+k,l+' '+p.name,p[k],'',60*24*7);
+ for(const a of S.assets)day('as-'+a.id,'Garantie endet: '+a.title,a.warranty,'',60*24*14);
+ for(const g of gaps(t,60))ev('gap-'+g.s,[...g.who].map(nm).join(', ')+' – Betreuung klären',new Date(g.s),new Date(g.e),false,'',60*24*3);
+ L.push('END:VCALENDAR');download('zuhause-kalender.ics',L.join('\r\n'),'text/calendar')}
+
+/* ================= Klicks ================= */
+document.addEventListener('submit',e=>{if(e.target.id==='chatf'){e.preventDefault();sendChat();return}
+ if(e.target.id==='qexpf'){e.preventDefault();const t=$('#q_title').value.trim();if(!t){$('#q_title').focus();return}
+  const r=recentExp().find(x=>x.title.toLowerCase()===t.toLowerCase())||(()=>{const u=S.rules.find(x=>x.key===mKey(t));return{title:t,cat:u?.cat||'',split:u?.split||'key',for:u?.for||'',veh:u?.veh||'',biz:u?.biz||''}})();quickExp(-1,{...r,title:t});return}
+ if(e.target.id==='qshopf'){e.preventDefault();const i=$('#q_shop'),v=i.value.trim();if(!v)return;i.value='';for(const t of v.split(/\s*,\s*/).filter(Boolean))put('shopping',uid(),{title:t,by:me,done:false});toastA(v+' auf der Liste','',null,1800);i.focus();return}
+ if(e.target.id==='shopf'){e.preventDefault();const i=$('#shopin'),v=i.value.trim();if(!v)return;i.value='';
+ for(const t of v.split(/\s*,\s*/).filter(Boolean))put('shopping',uid(),{title:t,by:me,done:false})}});
+document.addEventListener('click',async e=>{
+ if(e.target.id==='sheet'){closeSheet();return}
+ let t=e.target;while(t&&t!==document.body&&!(t.dataset&&Object.keys(t.dataset).some(k=>!['k','ph','ty','pk','ok','mid','keep'].includes(k))))t=t.parentElement;if(!t||t===document.body)return;const d=t.dataset;
+ if('done' in d){e.stopPropagation();if(detail)closeSheet();await completeChore(d.done);return}
+ if('fix' in d){const[s,en,who]=d.fix.split(':'),a=new Date(+s),b=new Date(+en);openForm('events',null,{title:'Betreuung',d1:ymd(a),t1:ft(a),d2:ymd(b),t2:ft(b),care:Object.fromEntries((who||'').split(',').filter(Boolean).map(x=>[x,'sitter']))});return}
+ if('new' in d){const pre={};if(d.preBiz)pre.biz=d.preBiz;openForm(d.new,null,pre);return}
+ if('open' in d){const[c,id]=d.open.split(':');openDetail(c,id);return}
+ if('close' in d){closeSheet();return}
+ if('save' in d){saveForm();return}
+ if('edit' in d){const it=S[detail.col].find(x=>x.id===detail.id),c=detail.col;closeSheet();openForm(c,it);return}
+ if('del' in d){$('#delc').innerHTML=`<div class="note">Wirklich löschen? Kommentare und Fotos dazu werden auch gelöscht. Das lässt sich nicht rückgängig machen.<div class="acts"><button class="btn del" data-delok>Ja, löschen</button><button class="btn ghost" data-delno>Nein</button></div></div>`;return}
+ if('delno' in d){$('#delc').innerHTML='';return}
+ if('delok' in d){const{col,id}=detail,it=S[col].find(x=>x.id===id);closeSheet();toast('Gelöscht');
+  const cs=S.comments.filter(c=>c.on===id);if(cs.length){for(const c of cs){DATA.comments[c.id]={_del:1,_u:Date.now()};for(const p of c.photos||[])rmFile(p.id)}save('comments')}
+  for(const p of it?.photos||[])rmFile(p.id);await del(colOf(col,it),id);return}
+ if('cm' in d){sendComment();return}
+ if('delcm' in d){const c=S.comments.find(x=>x.id===d.delcm);for(const p of c?.photos||[])rmFile(p.id);await del('comments',d.delcm);return}
+ if('big' in d){const u=URLS[d.big];if(!u)return;const o=document.createElement('div');o.className='big-img';const im=document.createElement('img');im.src=u;im.alt='Foto';const b=document.createElement('button');b.className='x';b.textContent='×';b.setAttribute('aria-label','Schließen');o.append(im,b);o.onclick=()=>o.remove();document.body.append(o);return}
+ if('rmph' in d){if(!formSpec&&view==='tiere'){const p=S.pets.find(x=>x.id===(sub.pet||S.pets[0]?.id));if(!p)return;const ph=[...(p.photos||[])];const[r]=ph.splice(+d.rmph,1);await put('pets',p.id,{...p,photos:ph});if(r)rmFile(r.id);return}formPhotos.splice(+d.rmph,1);$('#fph').innerHTML=phHTML(formPhotos,true);return}
+ if('gs' in d){sub.geld=d.gs;render();return}
+ if('gsl' in d){sub.geld=d.gsl;if(!$('#sheet').classList.contains('hide'))closeSheet();if(view==='geld')render();return}
+ if('ps' in d){sub.pfl=d.ps;render();return}
+ if('sub' in d){sub.pfl=d.sub;if(view==='pflichten')render();return}
+ if('pt' in d){sub.pet=d.pt;if(view==='tiere')render();return}
+ if('pts' in d){sub.pt=d.pts;render();return}
+ if('bz' in d){sub.biz=d.bz;render();return}
+ if('mon' in d){const[y,m]=(sub.month||curMonth()).split('-').map(Number);sub.month=ymd(new Date(y,m-1+ +d.mon,1)).slice(0,7);render();return}
+ if('past' in d){sub.past=!sub.past;render();return}
+ if('settle' in d){const[from,to,amt]=d.settle.split(':');openSheet(`<h2>Ausgleich eintragen<button class="x" data-close aria-label="Schließen">×</button></h2><p>${esc(nm(from))} hat ${esc(nm(to))} <b>${money(+amt)}</b> überwiesen oder bar gegeben?</p><div class="acts"><button class="btn" data-settleok="${esc(d.settle)}">Ja, eintragen</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
+ if('settleok' in d){const[from,to,amt]=d.settleok.split(':');closeSheet();toast('Ausgleich eingetragen');await put('expenses',uid(),{title:'Ausgleich',settle:true,amount:+amt,paidBy:from,split:to,date:ymd(new Date()),by:me,ts:Date.now(),photos:[]});return}
+ if('reimb' in d){const x=S.expenses.find(z=>z.id===d.reimb);if(x){toast('Als erstattet markiert');await put('expenses',x.id,{...x,reimbDone:true})}return}
+ if('day' in d){openForm('events',null,{d1:d.day,d2:d.day});return}
+ if('go' in d){location.hash=d.go;return}
+ if('whoami' in d){me=null;CFG.me=null;await saveCfg();render();return}
+ if('iam' in d){me=d.iam;CFG.me=me;await saveCfg();try{const p=await idb.get('praw');if(p&&!PKEY){PRAW=await dec(p,'praw');await usePraw(PRAW);await sync()}}catch{}render();return}
+ if('suadd' in d){readSetup();setupRows.push({kind:d.suadd,name:''});render();return}
+ if('surm' in d){readSetup();setupRows.splice(+d.surm,1);render();return}
+ if('supadd' in d){readSetup();setupPets.push({name:'',species:''});render();return}
+ if('suprm' in d){readSetup();setupPets.splice(+d.suprm,1);render();return}
+ if('setup' in d){readSetup();const ms=setupRows.filter(r=>r.name.trim()).map(r=>({id:uid().slice(0,8),name:r.name.trim(),kind:r.kind,...(r.kind==='child'?{care:true}:{share:''})}));
+  if(!ms.length||!setupRows[0].name.trim()){toast('Bitte mindestens deinen Namen eintragen.');return}
+  await sync();if(S.hh){toast('Schon eingerichtet.');return}me=ms[0].id;CFG.me=me;await saveCfg();
+  DATA.meta={...(DATA.meta||{}),household:{members:ms,mods:{...DEFMOD},_u:Date.now()}};
+  for(const p of setupPets.filter(p=>p.name.trim()))DATA.pets={...(DATA.pets||{}),[uid()]:{name:p.name.trim(),species:p.species.trim(),care:true,_u:Date.now(),_by:me}};
+  rebuild();await save('meta');if(DATA.pets)await save('pets');location.hash='willkommen';return}
+ if('addm' in d){if(freezeKeys())await save('expenses');const ms=[...members(),{id:uid().slice(0,8),name:d.addm==='child'?'Kind':'Person',kind:d.addm,...(d.addm==='child'?{care:true}:{})}];await put('meta','household',{...S.hh,members:ms});return}
+ if('rmm' in d){if(t.dataset.sure&&freezeKeys())await save('expenses');if(!t.dataset.sure){t.dataset.sure='1';t.textContent='?';toast('Nochmal tippen zum Entfernen. Einträge der Person bleiben erhalten.');return}await put('meta','household',{...S.hh,members:members().filter(m=>m.id!==d.rmm)});return}
+ if('export' in d){const o={exportiert:new Date().toISOString(),haushalt:S.hh};COLS.forEach(k=>o[k]=S[k].filter(x=>!x._priv&&!x.work));download('zuhause-sicherung-'+ymd(new Date())+'.json',JSON.stringify(o,null,1),'application/json');return}
+ if('logout' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await idb.clear();location.reload();return}
+ if('connect' in d){t.disabled=true;try{await connect()}finally{t.disabled=false}return}
+ if('payin' in d){const v=numIn($('#payin').value);if(!v){toast('Betrag eingeben');return}const g=S.goals.find(x=>x.id===detail.id);const n={...g};n.saved=Math.round((num(g.saved)+v)*100)/100;n.contrib={...(g.contrib||{})};n.contrib[me]=Math.round(((n.contrib[me]||0)+v)*100)/100;closeSheet();toast(money(v)+' eingezahlt');await put('goals',g.id,n);return}
+ if('balin' in d){const v=numIn($('#balin').value);if(v===''){toast('Betrag eingeben');return}const a=S.accounts.find(x=>x.id===detail.id);const n={...a,balance:v,asOf:ymd(new Date()),hist:[...(a.hist||[]),{d:ymd(new Date()),b:v}].slice(-24)};closeSheet();toast('Kontostand aktualisiert');await put(colOf('accounts',a),a.id,n);return}
+ if('restin' in d){const v=numIn($('#restin').value);if(v===''){toast('Betrag eingeben');return}const l=S.loans.find(x=>x.id===detail.id);closeSheet();toast('Restschuld aktualisiert');await put(colOf('loans',l),l.id,{...l,rest:v,asOf:ymd(new Date())});return}
+ if('goaldone' in d){const g=S.goals.find(x=>x.id===detail.id);closeSheet();toast('Glückwunsch!');await put('goals',g.id,{...g,done:true});return}
+ if('shop' in d){const s=S.shopping.find(x=>x.id===d.shop);if(s)await put('shopping',s.id,{...s,done:!s.done});return}
+ if('shopdel' in d){await del('shopping',d.shopdel);return}
+ if('shopclear' in d){for(const s of S.shopping.filter(x=>x.done))DATA.shopping[s.id]={_del:1,_u:Date.now()};rebuild();await save('shopping');return}
+ if('shopdone' in d){const items=S.shopping.filter(x=>x.done);openForm('expenses',null,{title:'Einkauf',note:items.map(x=>x.title).join(', ')});afterSave=async()=>{for(const s of items)DATA.shopping[s.id]={_del:1,_u:Date.now()};rebuild();await save('shopping')};return}
+ if('ics' in d){ics();return}
+ if('quick' in d){openQuick();return}
+ if('ob' in d){OB={mode:d.ob,step:0};newMode=d.ob==='new';render();scrollTo(0,0);return}
+ if('obnext' in d){OB.step++;render();scrollTo(0,0);return}
+ if('obback' in d){if(OB.step>0)OB.step--;else OB={mode:null,step:0};render();return}
+ if('obreset' in d){OB={mode:null,step:0};newMode=false;render();return}
+ if('shareInvite' in d){const txt='Tritt unserem Haushalt in der Zuhause-App bei: '+d.shareInvite+' – Zugangsschlüssel und Haushalts-Passwort gebe ich dir persönlich.';try{if(navigator.share){await navigator.share({text:txt});return}}catch{return}try{await navigator.clipboard.writeText(txt);toast('Einladung kopiert')}catch{toast(txt)}return}
+ if('lvp' in d){LV={id:d.lvp||null,decide:{},pet:{}};render();scrollTo(0,0);return}
+ if('lvgo' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Wirklich abschließen?';return}t.disabled=true;try{await leaveGo()}finally{t.disabled=false}return}
+ if('mref' in d){e.preventDefault();pickMention(d.mref,d.mlabel);return}
+ if('mention' in d){const[c,id]=d.mention.split(/:(.+)/);mentionInChat(c,id);return}
+ if('delmsg' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='löschen?';return}const x=S.chat.find(z=>z.id===d.delmsg);for(const p of x?.photos||[])rmFile(p.id);await del('chat',d.delmsg);return}
+ if('qexp' in d){await quickExp(+d.qexp);return}
+ if('qmore' in d){const a=numIn($('#q_amt')?.value);closeSheet();openForm('expenses',null,a?{amount:a}:{});if(a)setTimeout(()=>$('#f_title')?.focus(),40);return}
+ if('qaway' in d){$('#pan').innerHTML=awayHTML();return}
+ if('awayp' in d){await quickAway(d.awayp);return}
+ if('qnew' in d){closeSheet();openForm(d.qnew);return}
+ if('impcancel' in d){IMP=null;render();return}
+ if('impgo' in d){t.disabled=true;try{await impGo()}finally{t.disabled=false}return}
+ if('qclose' in d)closeSheet();
+ if('plq' in d){const[pid,ty]=d.plq.split(':');if(ty==='gassi'||ty==='futter'){toast((PLT[ty]||['',''])[1]+' eingetragen');await put('petLog',uid(),{pet:pid,type:ty,date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()})}else openForm('petLog',null,{pet:pid,type:ty});return}
+ if('delpet' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await del('pets',d.delpet);sub.pet=null;return}
+ if('wk' in d){sub.week+= +d.wk;render();return}
+ if('meal' in d){openForm('meals',null,{date:d.meal});return}
+ if('meal2shop' in d){const st=pd(d.meal2shop),en=new Date(st);en.setDate(st.getDate()+7);const have=new Set(S.shopping.filter(x=>!x.done).map(x=>x.title.toLowerCase()));let n=0;
+  for(const ml of S.meals){const dd=pd(ml.date);if(dd<st||dd>=en)continue;for(const z of String(ml.ingredients||'').split(/\s*[,\n]\s*/).filter(Boolean)){if(have.has(z.toLowerCase()))continue;have.add(z.toLowerCase());DATA.shopping={...(DATA.shopping||{}),[uid()]:{title:z,by:me,done:false,_u:Date.now(),_by:me}};n++}}
+  if(n){rebuild();await save('shopping')}toast(n?n+' Zutaten auf die Liste gesetzt':'Nichts Neues – alles schon auf der Liste');return}
+ if('privopen' in d){t.disabled=true;try{await privOpen($('#pv_pw').value,false)}finally{t.disabled=false}return}
+ if('privnew' in d){t.disabled=true;try{await privOpen($('#pv_pw').value,true)}finally{t.disabled=false}return}
+ if('privclose' in d){await privClose();toast('Privater Bereich geschlossen');return}
+ if('lock' in d){t.disabled=true;try{await doLock(d.lock)}finally{t.disabled=false}return}
+ if('unlock' in d){t.disabled=true;try{await doUnlock(d.unlock)}finally{t.disabled=false}return}
+ if('reset' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await idb.clear();location.reload();return}
+ if('genpw' in d){const p=genPass();$('#cn_pw').value=p;$('#cn_pw2').value=p;$('#cn_pw').type='text';$('#cn_msg').textContent='Bitte dieses Passwort jetzt sicher notieren (z. B. Passwort-Manager) und den anderen persönlich geben.';return}
+ if('rekey' in d){t.disabled=true;try{await rekey()}finally{t.disabled=false}return}
+ if('newtok' in d){const v=$('#nt_tok').value.trim(),old=CFG.token;if(!/^github_pat_/.test(v)){toast('Bitte einen Fine-grained-Schlüssel (github_pat_…) einfügen.');return}CFG.token=v;try{await gh('');await idb.set('tok',await enc(te.encode(v),'token'));$('#nt_tok').value='';toast('Neuer Zugangsschlüssel gespeichert');sync()}catch{CFG.token=old;toast('Dieser Schlüssel funktioniert nicht mit dem Repo.')}return}
+});
+function readSetup(){document.querySelectorAll('[data-su]').forEach(e=>{setupRows[+e.dataset.su].name=e.value});document.querySelectorAll('[data-sup]').forEach(e=>{setupPets[+e.dataset.sup].name=e.value});document.querySelectorAll('[data-sups]').forEach(e=>{setupPets[+e.dataset.sups].species=e.value})}
+document.addEventListener('input',e=>{if(e.target.id==='chatin'){const t=e.target;t.style.height='auto';t.style.height=Math.min(140,t.scrollHeight)+'px';mentionUI()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').classList.contains('hide'))closeSheet();if(e.target.id==='chatin'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(mentionQ&&!$('#mlist').classList.contains('hide')&&$('#mlist .mopt')){$('#mlist .mopt').click();return}sendChat();return}
+ if(e.key==='Enter'&&e.target.id==='q_amt'){e.preventDefault();if(QSEL>=0&&numIn(e.target.value))quickExp(QSEL);else $('#q_title')?.focus()}});
+document.addEventListener('change',async e=>{
+ const el=e.target;
+ if(el.matches('[data-up]')){const f=el.files?.[0];el.value='';if(!f)return;const p=await upload(f,formSpec?formPriv:false);if(!p)return;
+  if(formSpec){formPhotos.push(p);const box=$('#fph');if(box)box.innerHTML=phHTML(formPhotos,true)}else if(view==='tiere'){const pt=S.pets.find(x=>x.id===(sub.pet||S.pets[0]?.id));if(pt)await put('pets',pt.id,{...pt,photos:[...(pt.photos||[]),p]})}return}
+ if(el.matches('[data-impfile]')){const f=el.files?.[0];el.value='';if(f)impStart(f);return}
+ if(el.matches('[data-iuse],[data-if]')&&IMP){const r=el.closest('[data-ii]'),i=+r.dataset.ii,s=IMP.sug[i];if(el.matches('[data-iuse]')){s.use=el.checked;r.classList.toggle('on',s.use);const sum=IMP.sug.reduce((a,x,j)=>a+(x.use?Math.abs(IMP.tx[j].amount):0),0),b=$('.sticky-imp b');if(b)b.textContent=IMP.sug.filter(x=>x.use).length+' Umsätze · '+money(sum)}else{s[el.dataset.if]=el.value;if(!s.use){s.use=true;r.classList.add('on');r.querySelector('[data-iuse]').checked=true}}return}
+ if(el.matches('[data-impowner]')&&IMP){IMP.owner=el.value;IMP.sug=IMP.tx.slice(0,400).map(t=>suggestTx(t,el.value));render();return}
+ if(el.matches('[data-impacc]')&&IMP){IMP.acc=el.value;const a=S.accounts.find(x=>x.id===el.value);if(a)IMP.owner=accOwner(a);IMP.sug=IMP.tx.slice(0,400).map(t=>suggestTx(t,IMP.owner));render();return}
+ if(el.matches('[data-impmap]')&&IMP){IMP.map[el.dataset.impmap]=el.value;return}
+ if(el.matches('[data-imppayer]')&&IMP){IMP.payer=el.value;return}
+ if(el.matches('[data-scan]')){const f=el.files?.[0];el.value='';if(!f)return;const pre={};if(el.dataset.scanBiz)pre.biz=el.dataset.scanBiz;const shop='scanShop' in el.dataset?S.shopping.filter(x=>x.done):null;
+  const clear=async()=>{for(const s of shop)DATA.shopping[s.id]={_del:1,_u:Date.now()};rebuild();await save('shopping')};
+  if(shop)afterSave=clear;const res=await scanBon(f,pre);if(shop&&formSpec)afterSave=clear;return}
+ if(el.matches('[data-chatph]')){const f=el.files?.[0];el.value='';if(!f)return;const p=await upload(f);if(!p)return;chatPhotos.push(p);const b=$('#chatph');if(b)b.innerHTML=phHTML(chatPhotos);return}
+ if(el.matches('[data-scanform]')){const f=el.files?.[0];el.value='';if(f)await scanIntoForm(f);return}
+ if(el.matches('[data-cup]')){const f=el.files?.[0];el.value='';if(!f)return;const p=await upload(f);if(!p)return;cmPhotos.push(p);const b=$('#cph');if(b)b.innerHTML=phHTML(cmPhotos);return}
+ if(el.matches('[data-pf],[data-pfc]')){const pt=S.pets.find(x=>x.id===(sub.pet||S.pets[0]?.id));if(!pt)return;const k=el.dataset.pf||el.dataset.pfc,v=el.type==='checkbox'?el.checked:el.value.trim();if(pt[k]!==v)await put('pets',pt.id,{...pt,[k]:v});return}
+ if(el.matches('[data-hhd2]')){const k=el.dataset.hhd2;if(el.value!==(S.hh?.[k]||''))await put('meta','household',{...S.hh,[k]:el.value});return}
+ if(el.matches('[data-lvd]')){LV.decide[el.dataset.lvd]=el.value;return}
+ if(el.matches('[data-lvpet]')){LV.pet[el.dataset.lvpet]=el.value;return}
+ if(el.matches('[data-mf]')){if(['share','kind'].includes(el.dataset.mf)&&freezeKeys())await save('expenses');const id=el.closest('[data-mid]').dataset.mid,k=el.dataset.mf,v=el.type==='checkbox'?el.checked:['share','dep'].includes(k)?numIn(el.value):el.value.trim();if(k==='name'&&!v)return;
+  await put('meta','household',{...S.hh,members:members().map(m=>m.id===id?{...m,[k]:v}:m)});if(k==='ics')mapWork();return}
+ if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}
+});
+
+/* ================= Start ================= */
+let polling=false;
+function startPolling(){if(polling)return;polling=true;let tick=0;setInterval(()=>{tick++;if(!document.hidden&&KEY&&(view==='chat'||tick%4===0))sync()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY)sync()});addEventListener('online',()=>{if(KEY){syncErr='';sync()}});addEventListener('offline',()=>{syncErr='offline';header()});regBg()}
+async function regBg(){try{const r=await navigator.serviceWorker?.ready;if(r&&'periodicSync' in r){const st=await navigator.permissions.query({name:'periodic-background-sync'});if(st.state==='granted')await r.periodicSync.register('zz-sync',{minInterval:4*3600e3})}}catch{}}
+async function startApp(){
+ try{await loadToken()}catch{await idb.clear();location.reload();return}
+ me=CFG.me||null;BR=CFG.branch||'main';
+ try{const p=await idb.get('praw');if(p&&me){PRAW=await dec(p,'praw');await usePraw(PRAW)}}catch{PKEY=PMAC=null}
+ for(const c of allCols()){try{const x=await idb.get('c:'+c);if(x){const{k,aad,p}=await keyFor(c);DATA[c]=JSON.parse(td.decode(await dec(x.bytes,aad,k))).items||{};if(x.sha)SHA[p]=x.sha;if(x.pending)DIRTY.add(c)}}catch{}}
+ try{const ex=await idb.get('lastSync');if(ex)lastSync=ex}catch{}
+ try{chatRead=(await idb.get('chatRead:'+me))||0}catch{}
+ if(DATA.meta)loaded=true;rebuild();route();
+ await sync();startPolling()}
+let hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(VAULT&&VAULT.mode!=='plain'&&KEY&&hiddenAt&&Date.now()-hiddenAt>10*60e3)location.reload()});
+(async()=>{
+ if(window.DEMO_SEED){KEY={};MAC={};CFG={repo:'vorschau',branch:'main'};VAULT={mode:'demo'};DATA=window.DEMO_SEED();me=DATA.meta.household.members[0].id;CFG.me=me;FILES['pub.json']='-';loaded=true;lastSync=Date.now();
+  save=async()=>{};upload=async()=>{toast('In der Vorschau werden keine Fotos gespeichert.');return null};privOpen=async()=>toast('Der private Bereich geht in der Vorschau nicht.');rebuild();route();return}
+ try{CFG=await idb.get('cfg');VAULT=await idb.get('vault')}catch{CFG=null;VAULT=null}
+ if(!CFG){CFG=null;route();return}
+ if(!VAULT){await idb.clear();CFG=null;route();return}
+ if(VAULT.mode==='plain'){KEY=VAULT.k;MAC=VAULT.m;await startApp();return}
+ phase='unlock';route()})();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
