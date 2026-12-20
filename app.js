@@ -1,6 +1,10 @@
 /* Zuhause – anpassbare Haushalts-App. Daten werden im Browser mit AES-GCM verschlüsselt
    und als verschlüsselte Dateien in einem privaten GitHub-Repo gespeichert. */
 {
+// Schutz vor Clickjacking: Die App läuft nie eingebettet in fremden Seiten.
+if(window.top!==window.self&&!window.DEMO_SEED){document.documentElement.innerHTML='';throw new Error('framed')}
+// Beim Wechsel in den Hintergrund Inhalte verschleiern (App-Übersicht/Screenshots des Systems)
+document.addEventListener('visibilitychange',()=>document.body.classList.toggle('veil',document.hidden));
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const EUR=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
@@ -71,8 +75,8 @@ async function blob(sha,cache){if(cache){try{const c=await idb.get('b:'+sha);if(
 const putFile=(path,bytes,msg,sha)=>gh('/contents/'+path,{method:'PUT',body:JSON.stringify({message:'Update',content:b64(bytes),branch:BR,...(sha?{sha}:{})})});
 
 /* ================= Daten & Sync ================= */
-const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat'];
-const PCOLS=['loans','accounts'];            // dürfen privat sein (eigener Schlüssel)
+const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge'];
+const PCOLS=['loans','accounts','vorsorge'];            // dürfen privat sein (eigener Schlüssel)
 const ALL=['meta',...COLS];
 const S={hh:null};COLS.forEach(c=>S[c]=[]);
 let DATA={},SHA={},FILES={},syncing=null,lastSync=0,syncErr='',me=null,loaded=false;
@@ -206,14 +210,14 @@ function field(f,v){const id='f_'+f.k,val=v??f.d??'',cls=`fld${f.half?' half':''
  return `<label class="${cls}" data-k="${f.k}"><span>${esc(f.l)}${f.r?' *':''}</span>${inp}</label>`}
 function readForm(spec){const o={};for(const f of spec){const e=document.getElementById('f_'+f.k);if(!e)continue;o[f.k]=f.t==='multi'?[...e.querySelectorAll('input:checked')].map(x=>x.value):f.t==='pct'?Object.fromEntries([...e.querySelectorAll('[data-pk]')].filter(x=>x.value!=='').map(x=>[x.dataset.pk,num(x.value)])):f.t==='care'?Object.fromEntries([...e.querySelectorAll('[data-dep]')].filter(x=>x.value).map(x=>[x.dataset.dep,x.value])):f.t==='check'?e.checked:f.t==='num'?numIn(e.value):e.value.trim()}return o}
 function applyIf(){for(const f of formSpec||[]){const w=$(`#pan [data-k="${f.k}"]`);if(!w)continue;let show=true;
- if(f.if){const e=document.getElementById('f_'+f.if[0]);show=!!e&&(e.type==='checkbox'?(e.checked?'on':'')===f.if[1]:e.value===f.if[1])}if(f.ifn){const e=document.getElementById('f_'+f.ifn[0]);if(e&&e.value===f.ifn[1])show=false}if(f.ifnot){const e=document.getElementById('f_'+f.ifnot);show=!(e&&e.checked)}w.classList.toggle('hide',!show)}}
+ if(f.if){const e=document.getElementById('f_'+f.if[0]);show=!!e&&(e.type==='checkbox'?(e.checked?'on':'')===f.if[1]:e.value===f.if[1])}if(f.ifin){const e=document.getElementById('f_'+f.ifin[0]);show=!!e&&f.ifin[1].includes(e.value)}if(f.ifn){const e=document.getElementById('f_'+f.ifn[0]);if(e&&e.value===f.ifn[1])show=false}if(f.ifnot){const e=document.getElementById('f_'+f.ifnot);show=!(e&&e.checked)}w.classList.toggle('hide',!show)}}
 function openSheet(html){$('#pan').innerHTML=html;$('#sheet').classList.remove('hide');document.body.style.overflow='hidden'}
 function closeSheet(){$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
 
 /* ================= Haushalt: Mitglieder, Module, Anteile ================= */
 let view='start',sub={geld:'aus',pfl:'p',month:null,past:false,pet:null,pt:'s',week:0,biz:null},pending=false,detail=null,formPhotos=[],formSpec=null,formCol=null,formItem=null,formPriv=false,afterSave=null,cmPhotos=[],newMode=false;
-const DEFMOD={shopping:true,meals:true,docs:true,pets:true,loans:false,accounts:false,vehicles:false,biz:false,assets:false};
-const MODN={shopping:'Einkaufsliste',meals:'Essensplan',docs:'Dokumente',pets:'Haustiere',loans:'Kredite & Abzahlungen',accounts:'Konten',vehicles:'Fahrzeuge',biz:'Geschäfte & Firmen',assets:'Gemeinsame Anschaffungen'};
+const DEFMOD={shopping:true,meals:true,docs:true,pets:true,loans:false,accounts:false,vehicles:false,biz:false,assets:false,vorsorge:true};
+const MODN={shopping:'Einkaufsliste',meals:'Essensplan',docs:'Dokumente',pets:'Haustiere',loans:'Kredite & Abzahlungen',accounts:'Konten',vehicles:'Fahrzeuge',biz:'Geschäfte & Firmen',assets:'Gemeinsame Anschaffungen',vorsorge:'Vorsorge (Alter, Notfall, Krankheit)'};
 const H=()=>S.hh||{members:[],mods:{}};
 const members=()=>H().members||[];
 const adults=()=>members().filter(m=>m.kind!=='child'&&!m.left);
@@ -377,6 +381,7 @@ V.start=()=>{
  +(fr.length?card('Fristen',fr.slice(0,8).map(f=>row(f.col,f.it,f.t,f.d<0?'überfällig':'in '+f.d+' Tagen',pill(f.d),null)).join('')):'')
  +(mod('meals')&&ms.length?card("Heute gibt's",ms.map(x=>row('meals',x,x.title,esc(SLOT[x.slot]||'')+(x.cook?' · kocht: '+esc(nm(x.cook)):''),'',x.cook)).join(''),' <a class="mute" href="#essen">Essensplan</a>'):'')
  +(mod('shopping')?card('Einkaufsliste',`<p class="mute" style="margin:0">${shop.length?shop.length+' Sachen offen: '+esc(shop.slice(0,6).map(s=>s.title).join(', ')):'Leer.'}</p>`,' <a class="mute" href="#geld" data-gsl="ein">öffnen</a>'):'')
+ +vsStartHint()
  +card('Gemeinsame Ziele',goals.length?'<div class="grid2">'+goals.map(goalTile).join('')+'</div>':empty('Noch kein Ziel. Unter Pflichten → Ziele anlegen.'),' <a class="mute" href="#pflichten" data-sub="z">alle</a>')};
 
 V.geld=()=>{
@@ -452,9 +457,84 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('pets')?it('tiere','Haustiere',S.pets.length?esc(S.pets.map(p=>p.name).join(', ')):'noch keine'):'')
  +(mod('meals')?it('essen','Essensplan','Woche planen, Zutaten auf die Einkaufsliste'):'')
  +(mod('docs')?it('dokumente','Dokumente',`${S.docs.length} abgelegt`):'')
+ +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
  +it('notfall','🆘 Notfall','Wichtige Infos & Dokumente, immer offline')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
  +it('haushalt','Haushalt & Einstellungen','Personen, Module, privater Bereich, Sicherheit'))};
+
+// ---- Vorsorge: Alter, Armut/Notfall, Krankheit & Risiken. Profil und Beträge privat, teilbar nur als Ampel ----
+const VART={grv:['Gesetzliche Rente','alter'],bav:['Betriebsrente','alter'],riester:['Riester-Rente','alter'],ruerup:['Rürup-/Basisrente','alter'],privrv:['Private Rentenversicherung','alter'],depot:['ETF-/Fonds-Sparplan, Depot','alter'],immo:['Immobilie / Sonstiges fürs Alter','alter'],
+ notgroschen:['Notgroschen / Tagesgeld','not'],kv:['Krankenversicherung','schutz'],kvz:['Kranken-Zusatzversicherung','schutz'],pflege:['Pflege-Zusatzversicherung','schutz'],bu:['Berufsunfähigkeit','schutz'],rlv:['Risikolebensversicherung','schutz'],haft:['Privathaftpflicht','schutz'],unfall:['Unfallversicherung','schutz']};
+const VRENTE=['grv','bav','riester','ruerup','privrv'],VCAP=['bav','riester','ruerup','privrv','depot','immo','notgroschen'];
+const VDEF={rentenalter:67,ziel:80,rendite:3,abzug:15,notmonate:3};
+const VSC={ok:'var(--ok)',warn:'var(--b)',bad:'var(--coral)',na:'var(--line)'},VSL={ok:'gut',warn:'ansehen',bad:'handeln',na:'fehlt'};
+const vsProfile=()=>S.vorsorge.find(x=>x.kind==='profil'&&x._priv)||null;
+const vsMine=()=>S.vorsorge.filter(x=>!x.kind&&(x._priv||x.who===me));
+const vDot=st=>`<span class="dot" style="background:${VSC[st]||VSC.na}"></span>`;
+function vsNeeds(P){if(num(P?.leben)>0)return{v:num(P.leben),src:'eigene Angabe'};
+ const[y,mo]=curMonth().split('-').map(Number);let sh=0;for(let i=1;i<=3;i++){const mm=ymd(new Date(y,mo-1-i,1)).slice(0,7);for(const e of hhExp())if(inMonth(e.date,mm))sh+=num(e.amount)*(shareMap(e)[me]||0)}
+ const con=S.contracts.filter(c=>!c.biz&&!c.book).reduce((s,c)=>s+monthly(c)*(c.payer==='jeder'?weights()[me]||0:(shareMap(c)[me]||0)),0);
+ const lo=S.loans.filter(l=>l._priv&&!l.biz).reduce((s,l)=>s+loanState(l).monthly,0);
+ return{v:Math.round(sh/3+con+lo+num(P?.extra)),src:'aus der App geschätzt (Anteil an gemeinsamen Ausgaben der letzten 3 Monate, nicht gebuchte Verträge, private Kredite'+(num(P?.extra)?', Zusatzangabe':'')+')'}}
+function vsCheck(){const P=vsProfile();if(!P)return null;const Q={...VDEF,...Object.fromEntries(Object.entries(P).filter(([,v])=>v!==''&&v!=null))};
+ const L=vsMine(),net=num(Q.netto),N=vsNeeds(Q),need=N.v,A=[],yrs=Math.max(0,num(Q.rentenalter)-(new Date().getFullYear()-num(Q.geburtsjahr))),r=num(Q.rendite)/100;
+ const sum=(arts,f)=>L.filter(x=>arts.includes(x.art)).reduce((s,x)=>s+num(x[f]),0);
+ // 1 Notgroschen
+ const liq=sum(['notgroschen'],'wert')+S.accounts.filter(a=>(a._priv||a.owner===me)&&/tagesgeld|spar|notgroschen|rücklage/i.test((a.kind||'')+' '+(a.title||''))).reduce((s,a)=>s+num(a.balance),0),tgt=need*num(Q.notmonate);
+ A.push({k:'not',t:'Notgroschen',st:!need?'na':liq>=tgt?'ok':liq>=tgt/2?'warn':'bad',msg:need?`${money(liq)} von ${money(tgt)} (${num(Q.notmonate)} Monate deiner Ausgaben)`:'Ausgaben pro Monat fehlen',todo:liq<tgt?`Faustregel 3–6 Monatsausgaben griffbereit auf Tagesgeld. Es fehlen ${money(tgt-liq)} – z. B. ${money(Math.ceil((tgt-liq)/12))} pro Monat für ein Jahr.`:'Passt. Nicht mehr als nötig parken, der Rest darf fürs Alter arbeiten.'});
+ // 2 Lebensstil
+ const q=net?need/net:0;A.push({k:'leben',t:'Ausgaben & Einkommen',st:!net||!need?'na':q<=.85?'ok':q<=1?'warn':'bad',msg:net&&need?`${money(need)} Ausgaben bei ${money(net)} netto (${Math.round(q*100)} %)`:'Nettoeinkommen fehlt',todo:q>1?'Du gibst mehr aus, als reinkommt. Fixkosten und Verträge prüfen, bevor Rücklagen schrumpfen.':q>.85?'Wenig Luft für Vorsorge. Größte Posten in der Auswertung ansehen.':'Genug Spielraum für Rücklagen und Vorsorge.',src:N.src});
+ // 3 Schulden
+ const rates=S.loans.filter(l=>!l.biz&&(l._priv||l.payer===me)).reduce((s,l)=>s+loanState(l).monthly*(l._priv?1:(shareMap(l)[me]??1)),0);
+ if(rates>0)A.push({k:'schuld',t:'Kredite',st:!net?'na':rates/net<=.2?'ok':rates/net<=.35?'warn':'bad',msg:`${money(rates)} Raten im Monat${net?' ('+Math.round(rates/net*100)+' % vom Netto)':''}`,todo:rates/net>.35?'Hohe Ratenlast. Teure Kredite zuerst tilgen, keine neuen aufnehmen; Schuldnerberatung ist kostenlos.':'Im Rahmen. Restschuld im Blick behalten.'});
+ // 4 Alter
+ const cap=L.filter(x=>VCAP.includes(x.art)&&x.art!=='notgroschen'&&!(VRENTE.includes(x.art)&&num(x.rente))),pens=sum(VRENTE,'rente')*(1-num(Q.abzug)/100);
+ const fv=cap.reduce((s,x)=>{const w=num(x.wert),b=num(x.beitrag)*12;return s+(r?w*Math.pow(1+r,yrs)+b*(Math.pow(1+r,yrs)-1)/r:w+b*yrs)},0),fromCap=fv*.04/12,have=pens+fromCap,goal=net*num(Q.ziel)/100;
+ const gap=Math.max(0,goal-have),extra=gap&&yrs?(gap*12/.04)*(r?r/(Math.pow(1+r,yrs)-1):1/yrs)/12:0;
+ A.push({k:'alter',t:'Altersvorsorge',st:!net||!num(Q.geburtsjahr)?'na':have>=goal?'ok':have>=goal*.75?'warn':'bad',msg:net&&num(Q.geburtsjahr)?`ca. ${money(have)} von ${money(goal)} im Monat (in heutigem Geld, in ${yrs} Jahren)`:'Nettoeinkommen oder Geburtsjahr fehlt',todo:gap?`Lücke ca. ${money(gap)} im Monat. Ausgleich z. B. mit ${money(Math.ceil(extra))} mehr Sparrate pro Monat bei ${num(Q.rendite)} % Rendite über der Inflation.${L.some(x=>x.art==='grv')?'':' Trag deine gesetzliche Rente aus der Renteninformation ein.'}`:'Auf Kurs. Einmal im Jahr mit der neuen Renteninformation abgleichen.'});
+ // 5 Sparquote
+ const sp=sum(['bav','riester','ruerup','privrv','depot','immo','notgroschen'],'beitrag');
+ A.push({k:'spar',t:'Vorsorge-Quote',st:!net?'na':sp/net>=.1?'ok':sp/net>=.05?'warn':'bad',msg:net?`${money(sp)} im Monat = ${Math.round(sp/net*100)} % vom Netto`:'Nettoeinkommen fehlt',todo:net&&sp/net<.1?`Faustregel: 10–15 % vom Netto zusätzlich zur gesetzlichen Rente. Das wären ${money(Math.ceil(net*.1))}.`:'Gut. Kosten der Verträge prüfen – günstige Sparpläne bringen am Ende mehr.'});
+ // 6 Krankheit & Risiken
+ const has=a=>L.some(x=>x.art===a&&(!x.until||x.until>=ymd(new Date()))),miss=[],age=new Date().getFullYear()-num(Q.geburtsjahr);
+ if(!has('kv'))miss.push(['bad','Krankenversicherung eintragen (Pflicht)']);
+ if(!has('haft'))miss.push(['warn','Privathaftpflicht – günstig und wichtig']);
+ if(!has('bu')&&net&&(!num(Q.geburtsjahr)||age<55))miss.push(['warn','Berufsunfähigkeit absichern oder bewusst entscheiden']);
+ if(!has('rlv')&&(kids().length||S.loans.some(l=>!l._priv&&!l.biz)||(adults().length>1&&net)))miss.push(['warn','Risikoleben: Wer wäre ohne dein Einkommen in Not (Kinder, Kredit, Partner)?']);
+ A.push({k:'schutz',t:'Krankheit & Risiken',st:miss.some(m=>m[0]==='bad')?'bad':miss.length?'warn':'ok',msg:miss.length?miss.length+' Punkt'+(miss.length>1?'e':'')+' offen':'Grundschutz eingetragen',todo:miss.length?miss.map(m=>m[1]).join(' · '):'Leistungen alle paar Jahre mit eurer Lebenslage abgleichen (Kinder, Kredit, Job).'});
+ // 7 Aktualität
+ const old=L.filter(x=>x.asOf&&(Date.now()-pd(x.asOf))/864e5>450),due=!P.checked||(Date.now()-pd(P.checked))/864e5>182;
+ A.push({k:'akt',t:'Aktualität',st:old.length?'warn':due?'warn':'ok',msg:old.length?old.length+' Stand älter als 15 Monate':due?'Check fällig':'geprüft am '+fd(P.checked),todo:old.length?'Neue Renteninformation / Depot- und Vertragsstände eintragen: '+old.map(x=>x.title).slice(0,3).join(', '):'Halbjährlich prüfen – die App erinnert dich auf der Startseite.'});
+ return{P,Q,A,need,net,yrs}}
+function vsStartHint(){if(!mod('vorsorge')||!PKEY||!memberById(me)||memberById(me).kind==='child')return '';const c=vsCheck();if(!c)return '';const bad=c.A.filter(a=>a.st==='bad').length,due=c.A.find(a=>a.k==='akt')?.st!=='ok';
+ if(!bad&&!due)return '';return card('Vorsorge',`<div class="row" data-go="vorsorge">${vDot(bad?'bad':'warn')}<div class="t"><b>${bad?bad+' Punkt'+(bad>1?'e':'')+' braucht Aufmerksamkeit':'Halbjährlicher Check fällig'}</b><span>Nur für dich sichtbar</span></div>›</div>`)}
+function vsProfileForm(P){const v={...VDEF,...(P||{})},f=(k,l,ph,st)=>`<label class="fld half"><span>${l}</span><input class="inl" type="number" inputmode="decimal" ${st?'step="'+st+'"':''} id="vp_${k}" value="${v[k]!=null&&v[k]!==''?esc(v[k]):''}" placeholder="${ph||''}"></label>`;
+ return `<form id="vpf" class="form">${f('netto','Netto pro Monat in €','z. B. 2800')}${f('geburtsjahr','Geburtsjahr','z. B. 1990','1')}${f('rentenalter','Rente mit','67','1')}${f('ziel','Ziel im Alter in % vom Netto','80','1')}${f('notmonate','Notgroschen in Monaten','3–6','1')}${f('rendite','Rendite über Inflation in %','3','0.1')}${f('abzug','Abzüge auf Renten in % (Steuer, KV)','15','1')}${f('leben','Deine Ausgaben pro Monat in € (leer = schätzen)','')}${f('extra','Eigene Ausgaben, die nicht in der App stehen, pro Monat','z. B. Handy, Kleidung')}
+ <div class="acts"><button class="btn">Speichern</button></div></form>`}
+V.vorsorge=()=>{const isAd=memberById(me)&&memberById(me).kind!=='child';let h='';
+ const shared=S.vorsorge.filter(x=>x.kind==='teilen'&&memberById(x.who));
+ if(!PKEY)h+=card('🔒 Deine Vorsorge ist privat',`<p>Einkommen, Rente, Rücklagen und Versicherungen gehen nur dich etwas an. Darum liegen dein Profil und dein Check im <b>privaten Bereich</b> – mit eigenem Passwort verschlüsselt. Die anderen im Haushalt sehen davon nichts, außer du teilst die Ampel.</p><a class="btn" href="#haushalt">Privaten Bereich öffnen oder einrichten</a>`);
+ else if(isAd){const c=vsCheck();
+  if(!c)h+=card('Dein Vorsorge-Check',`<p>Ein paar Zahlen, dann prüft die App regelmäßig, ob deine Ausgaben, dein Notgroschen, deine Altersvorsorge und dein Schutz bei Krankheit zusammenpassen. Alles bleibt privat.</p>`+vsProfileForm(null));
+  else{const okN=c.A.filter(a=>a.st==='ok').length;
+   h+=card('Dein Vorsorge-Check',`<p class="mute" style="margin-top:0">${okN} von ${c.A.length} im grünen Bereich · nur du siehst das</p>`+c.A.map(a=>`<div class="row" style="align-items:flex-start">${vDot(a.st)}<div class="t"><b>${esc(a.t)} · ${VSL[a.st]}</b><span style="display:block">${esc(a.msg)}</span><span style="display:block;margin-top:4px;color:var(--ink)">${esc(a.todo)}</span>${a.src?`<span class="mute" style="display:block;font-size:12px">${esc(a.src)}</span>`:''}</div></div>`).join('')
+    +`<div class="acts"><button class="btn" data-vpcheck="1">Geprüft – in 6 Monaten erinnern</button></div>`);
+   const mine=shared.find(x=>x.who===me);
+   h+=card('Mit dem Haushalt besprechen',`<p>Vorsorge betrifft auch die anderen: Wer zahlt weiter, wenn du krank wirst? Reicht es im Alter für beide? Du kannst <b>nur die Ampel</b> teilen – ohne Beträge.</p>${mine?`<p class="mute">Geteilt am ${esc(fd(String(mine.at||'').slice(0,10)))}</p>`:''}<div class="acts"><button class="btn${mine?' ghost':''}" data-vpshare="1">${mine?'Ampel aktualisieren':'Ampel teilen'}</button>${mine?'<button class="btn ghost" data-vpunshare="1">Nicht mehr teilen</button>':''}</div>`);
+   h+=`<details class="card"><summary><b>Deine Angaben & Annahmen</b></summary>${vsProfileForm(c.P)}</details>`}}
+ const oth=shared.filter(x=>x.who!==me);
+ if(oth.length){const topics=[];for(const x of oth)for(const[k,st]of Object.entries(x.lights||{}))if(st==='bad'||st==='warn')topics.push([x.who,k,st]);
+  h+=card('Ampeln im Haushalt',oth.map(x=>`<div class="row" style="align-items:flex-start">${dot(x.who)}<div class="t"><b>${esc(nm(x.who))}</b><span style="display:block">${Object.entries(x.lights||{}).map(([k,st])=>vDot(st)+' '+esc(VTN[k]||k)).join(' &nbsp; ')}</span><span class="mute" style="display:block">geteilt am ${esc(fd(String(x.at||'').slice(0,10)))}</span></div></div>`).join('')
+   +(topics.length?`<p><b>Gesprächsanlässe</b></p><ul>${topics.slice(0,6).map(([w,k])=>`<li>${esc(nm(w))}: ${esc(VTALK[k]||VTN[k]||k)}</li>`).join('')}</ul><a class="btn ghost sm" href="#chat">Im Chat ansprechen</a>`:'<p class="mute">Alles im grünen Bereich.</p>'))}
+ const L=S.vorsorge.filter(x=>!x.kind&&(x._priv||isAd)),grp=g=>L.filter(x=>VART[x.art]?.[1]===g);
+ const r=x=>row('vorsorge',x,x.title,`${esc(VART[x.art]?.[0]||'')}${x._priv?'':' · '+esc(nm(x.who))}${num(x.beitrag)?' · '+money(x.beitrag)+'/Monat':''}${num(x.rente)?' · Rente '+money(x.rente):''}${num(x.wert)?' · '+money(x.wert):''}${x.asOf?' · Stand '+esc(fd(x.asOf)):''}`,'',x._priv?null:x.who);
+ h+=card('Alter',grp('alter').map(r).join('')||empty('Gesetzliche Rente (Renteninformation), Betriebsrente, Riester, Rürup, Depot …'))
+  +card('Notgroschen',grp('not').map(r).join('')||empty('Tagesgeld für Unvorhergesehenes: Jobverlust, Reparatur, Krankheit.'))
+  +card('Krankheit & Risiken',grp('schutz').map(r).join('')||empty('Krankenversicherung, Berufsunfähigkeit, Haftpflicht, Risikoleben, Pflege …'));
+ h+=card('Wichtig',`<p class="mute" style="margin:0">Keine Finanz- oder Versicherungsberatung. Die App rechnet mit Faustregeln und deinen Annahmen (alles unter „Deine Angaben“ änderbar) – Renten aus der Renteninformation sind Schätzungen. Unabhängige Beratung: Verbraucherzentrale, kostenlose Rentenberatung der Deutschen Rentenversicherung, Schuldnerberatung.</p>`);
+ return h+`<button class="btn fab" data-new="vorsorge"${PKEY?' data-pre-priv="1"':''}>+ Vorsorge</button>`};
+const VTN={not:'Notgroschen',leben:'Ausgaben',schuld:'Kredite',alter:'Alter',spar:'Quote',schutz:'Schutz',akt:'aktuell'};
+const VTALK={not:'Notgroschen – wie lange kämen wir ohne Einkommen aus?',leben:'Ausgaben und Einkommen passen nicht ganz – wo können wir sparen?',schuld:'Ratenlast ist hoch – brauchen wir einen Plan?',alter:'Reicht es im Alter? Wer zahlt wie viel in die Vorsorge?',spar:'Zu wenig Vorsorge – was können wir umschichten?',schutz:'Wer ist abgesichert, wenn jemand krank wird oder ausfällt?',akt:'Vorsorge-Stände mal wieder gemeinsam durchgehen'};
 
 V.vertraege=()=>{
  const L=S.contracts,tot=L.reduce((s,c)=>s+monthly(c),0),fair=k=>L.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c)*(c.payer==='jeder'?weights()[k]||0:(shareMap(c)[k]||0)),0),by=k=>L.filter(c=>c.payer===k&&!c.biz).reduce((s,c)=>s+monthly(c),0);
@@ -539,15 +619,15 @@ V.haushalt=()=>{const ms=members(),wk=true;
  <div class="acts"><a class="btn ghost sm" href="#trennung">Jemand zieht aus / Trennung …</a></div>`)
  +card('🆘 Notfall-Infos',`<p class="mute">Erscheint unter Notfall und ist immer offline verfügbar.</p><textarea class="inl" id="hh_emerg" data-hhd2="emerg" rows="6" style="width:100%" placeholder="Notfallkontakte, Hausarzt, Kinderarzt, Tierarzt, Versicherungsnummern, Allergien, Ersatzschlüssel bei …">${esc(H().emerg||'')}</textarea>`)
  +card('Module',`<p class="mute">Schaltet ein, was ihr braucht. Ausgeschaltete Bereiche verschwinden, die Daten bleiben erhalten.</p>${Object.keys(DEFMOD).map(k=>`<label class="chk"><input type="checkbox" data-mod="${k}"${mod(k)?' checked':''}> ${esc(MODN[k])}</label>`).join('')}`)
- +card('🔒 Mein privater Bereich',PKEY?`<p>Offen. Private Kredite und Konten sind mit deinem eigenen Passwort verschlüsselt – die anderen können sie nicht lesen, auch nicht mit dem Haushalts-Passwort.</p><div class="acts"><button class="btn ghost" data-privclose>Schließen & vom Gerät entfernen</button></div>`
-  :`<p class="mute">Für Dinge, die nur dich etwas angehen (eigene Schulden, eigenes Konto). Eigenes Passwort, mind. 12 Zeichen. Vergessen = Daten weg.</p><div class="form"><label class="fld half"><span>Passwort</span><input id="pv_pw" type="password" autocomplete="off"></label><label class="fld half"><span>Wiederholen (nur beim Anlegen)</span><input id="pv_pw2" type="password" autocomplete="off"></label><label class="chk"><input type="checkbox" id="pv_keep" checked> Auf diesem Gerät geöffnet lassen</label></div><div class="acts"><button class="btn" data-privopen>Öffnen</button><button class="btn ghost" data-privnew>Neu anlegen</button></div><p id="pv_msg" style="color:var(--coral);font-weight:600"></p>`)
+ +card('🔒 Mein privater Bereich',PKEY?`<p>Offen. Private Kredite, Konten und Vorsorge sind mit deinem eigenen Passwort verschlüsselt – die anderen können sie nicht lesen, auch nicht mit dem Haushalts-Passwort.</p><div class="acts"><button class="btn ghost" data-privclose>Schließen & vom Gerät entfernen</button></div>`
+  :`<p class="mute">Für Dinge, die nur dich etwas angehen (eigene Schulden, eigenes Konto, Vorsorge). Eigenes Passwort, mind. 12 Zeichen. Vergessen = Daten weg.</p><div class="form"><label class="fld half"><span>Passwort</span><input id="pv_pw" type="password" autocomplete="off"></label><label class="fld half"><span>Wiederholen (nur beim Anlegen)</span><input id="pv_pw2" type="password" autocomplete="off"></label><label class="chk"><input type="checkbox" id="pv_keep" checked> Auf diesem Gerät geöffnet lassen</label></div><div class="acts"><button class="btn" data-privopen>Öffnen</button><button class="btn ghost" data-privnew>Neu anlegen</button></div><p id="pv_msg" style="color:var(--coral);font-weight:600"></p>`)
  +card('Datenschutz',`<p>Alles wird auf dem Handy verschlüsselt (AES-256-GCM, Schlüssel per Argon2id), bevor es in euer privates GitHub-Repo <b>${esc(CFG?.repo||'')}</b> geht. Auf den Handys liegt zusätzlich eine verschlüsselte Kopie für unterwegs. GitHub und Anthropic sehen nur unlesbare Daten.</p><p class="mute">Keine Werbung, keine Tracker, keine fremden Server. Letzter Abgleich: ${lastSync?esc(new Date(lastSync).toLocaleTimeString('de-DE')):'noch keiner'}.</p>`)
  +card('Sicherheit',`<p class="mute">Gerätesperre: <b>${esc(VAULT?.mode==='prf'?'Face ID / Fingerabdruck':VAULT?.mode==='pin'?'PIN':'keine')}</b>. Sperrt sich nach 10 Minuten im Hintergrund.</p>
  <h3 style="margin-top:14px">Zugangsschlüssel erneuern</h3><div class="cmf"><input id="nt_tok" type="password" autocomplete="off" placeholder="github_pat_…" class="inl" style="flex:1"><button class="btn" data-newtok>Speichern</button></div>
  <h3 style="margin-top:18px">Haushalts-Passwort ändern</h3><p class="mute">Verschlüsselt alles neu. Die anderen Geräte müssen sich danach neu verbinden.</p>
  <div class="form"><label class="fld half"><span>Neues Passwort</span><input id="rk_pw" type="password" autocomplete="new-password"></label><label class="fld half"><span>Wiederholen</span><input id="rk_pw2" type="password" autocomplete="new-password"></label></div>
  <div class="acts"><button class="btn ghost" data-rekey>Passwort ändern</button></div><p id="rk_msg" class="mute"></p>`)
- +card('Sicherung',`<p class="mute">Alle gemeinsamen Einträge (ohne Fotos) als lesbare JSON-Datei.</p><button class="btn ghost" data-export>Sicherung herunterladen</button>`)
+ +card('Sicherung',`<p class="mute">Alle gemeinsamen Einträge (ohne Fotos), verschlüsselt mit einem Export-Passwort, das nur jetzt angezeigt wird.</p><button class="btn ghost" data-export>Sicherung herunterladen</button>`)
  +card('Dieses Gerät',`<p class="mute">Entfernt alle Schlüssel von diesem Gerät. Die Daten im Repo bleiben.</p><button class="btn del" data-logout>Auf diesem Gerät abmelden</button>`)};
 
 /* ---------- Einrichtung ---------- */
@@ -638,7 +718,7 @@ async function rekey(){const msg=t=>{$('#rk_msg').textContent=t};const p=$('#rk_
  catch(e){KEY=oK;MAC=oM;msg('Abgebrochen – es wurde nichts Altes gelöscht. Bitte erneut versuchen.')}}
 
 /* ================= Render ================= */
-const T={start:'',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',trennung:'Auszug & Trennung',willkommen:'Willkommen'};
+const T={start:'',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',trennung:'Auszug & Trennung',willkommen:'Willkommen',vorsorge:'Vorsorge'};
 const SUBV=['import','notfall','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
 function header(){
  $('#htitle').textContent=KEY&&S.hh&&me?(view==='start'?'Hallo '+nm(me):T[view]||'Zuhause'):'Zuhause';
@@ -649,6 +729,8 @@ function header(){
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(SUBV.includes(view)&&a.dataset.v==='mehr')||(['kalender','pflichten'].includes(view)&&a.dataset.v==='planen')));
  $('nav').classList.toggle('hide',!(KEY&&S.hh&&me&&phase==='app'))}
 function render(){
+ // Formulare im Inhalt, in die gerade getippt wird, nicht durch Hintergrund-Sync ersetzen
+ {const df=$('#main form[data-dirty]');if(df&&Date.now()-(+df.dataset.dirty||0)<180000){pending=true;return}}
  const m=$('#main'),ae=document.activeElement;let keep=null;
  if(m.contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)){if(ae.hasAttribute('data-keep'))keep=ae.id;else{pending=true;return}}
  pending=false;header();
@@ -664,8 +746,12 @@ function render(){
  m.innerHTML=v();
  if(view==='chat'){const t2=$('#chatin');if(draft&&t2){t2.value=draft.v;if(draft.f){t2.focus();t2.setSelectionRange(draft.s,draft.s)}}chatAfterRender()}else chatBadge();
  if(keep&&view!=='chat'){const e=document.getElementById(keep);if(e)e.focus()}}
+const clearDirty=()=>document.querySelectorAll('#main form[data-dirty]').forEach(f=>delete f.dataset.dirty);
+document.addEventListener('input',e=>{const f=e.target.closest?.('#main form');if(f&&f.id!=='shopf')f.dataset.dirty=Date.now()},true);
+document.addEventListener('submit',e=>{delete e.target.dataset.dirty},true);
+document.addEventListener('click',e=>{if(!e.target.closest?.('form[data-dirty]'))clearDirty()},true);
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!$('#main').contains(document.activeElement))render()},0));
-function route(){if(!$('#sheet').classList.contains('hide'))closeSheet();const ae=document.activeElement;if(ae&&$('#main').contains(ae)&&!ae.hasAttribute('data-keep'))ae.blur();pending=false;const h=location.hash.slice(1);view=V[h]?h:'start';render();scrollTo(0,0)}
+function route(){clearDirty();if(!$('#sheet').classList.contains('hide'))closeSheet();const ae=document.activeElement;if(ae&&$('#main').contains(ae)&&!ae.hasAttribute('data-keep'))ae.blur();pending=false;const h=location.hash.slice(1);view=V[h]?h:'start';render();scrollTo(0,0)}
 addEventListener('hashchange',route);
 
 /* ================= Formulare ================= */
@@ -714,13 +800,16 @@ const SPEC={
  pets:()=>[{k:'name',l:'Name',r:1},{k:'species',l:'Tierart',d:'Hund'},{k:'care',l:'Darf nicht allein bleiben (Warnung im Kalender)',t:'check',d:true}],
  petLog:()=>[{k:'pet',l:'Tier',t:'select',o:S.pets.map(p=>[p.id,p.name])},{k:'type',l:'Was?',t:'select',o:Object.entries(PLT).map(([k,[i,l]])=>[k,i+' '+l])},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},{k:'time',l:'Uhrzeit',t:'time',half:1,d:nowHM()},{k:'value',l:'Wert (kg bei Gewicht, Minuten bei Gassi)',t:'num'},{k:'text',l:'Notiz',t:'area'}],
  meals:()=>[{k:'date',l:'Tag',t:'date',half:1,r:1,d:ymd(new Date())},{k:'slot',l:'Mahlzeit',t:'select',half:1,o:Object.entries(SLOT),d:'abend'},{k:'title',l:'Gericht',r:1},{k:'cook',l:'Wer kocht?',t:'select',o:[['','offen'],...ALLM(),['alle','Zusammen']]},{k:'ingredients',l:'Zutaten (mit Komma trennen)',t:'area'},{k:'note',l:'Rezept / Link / Notiz',t:'area'}],
+ vorsorge:()=>[{k:'art',l:'Art',t:'select',o:Object.entries(VART).map(([k,v])=>[k,v[0]]),d:'grv'},{k:'title',l:'Anbieter / Bezeichnung',r:1},...PRIVF('vorsorge'),{k:'who',l:'Für wen?',t:'select',o:A(),d:me,ifnot:'priv'},
+  {k:'beitrag',l:'Beitrag pro Monat in €',t:'num',half:1},{k:'wert',l:'Wert / Guthaben heute in €',t:'num',half:1,ifin:['art',VCAP]},{k:'rente',l:'Erwartete Rente pro Monat in € (laut letzter Mitteilung)',t:'num',ifin:['art',VRENTE]},
+  {k:'summe',l:'Leistung in € (BU-Rente pro Monat bzw. Versicherungssumme)',t:'num',ifin:['art',['bu','rlv','unfall','pflege']]},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},{k:'until',l:'Läuft bis',t:'date',half:1,ifin:['art',['bu','rlv','kvz','pflege','unfall']]},{k:'note',l:'Notiz',t:'area'}],
  docs:()=>[{k:'title',l:'Dokument',r:1},{k:'emerg',l:'📌 Notfall-Dokument (immer griffbereit, auch offline)',t:'check'},{k:'kind',l:'Bereich',t:'select',o:DOCK.map(k=>[k,k])},{k:'owner',l:'Gehört',t:'select',o:[['alle','Allen'],...ALLM(),...(mod('pets')?S.pets.map(p=>[p.id,p.name]):[])]},...BIZF(),{k:'expires',l:'Gültig bis / Garantie bis',t:'date',half:1},{k:'remind',l:'Erinnern (Tage vorher)',t:'num',half:1,d:30},{k:'note',l:'Notiz',t:'area'}]};
-const NEWT={expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',meals:'Essen planen',docs:'Neues Dokument'};
+const NEWT={expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',meals:'Essen planen',docs:'Neues Dokument',vorsorge:'Neue Vorsorge'};
 const NOPH=['budgets','income','recurring','biz','pets','accounts'];
 function openForm(col,item,pre){
  formCol=col;formItem=item||null;formSpec=SPEC[col]();formPhotos=[...(item?.photos||[])];formPriv=!!item?._priv;const v={...(pre||{}),...(item||{})};if(item?._priv)v.priv=true;
  openSheet(`<h2>${item?'Bearbeiten':NEWT[col]}<button class="x" data-close aria-label="Schließen">×</button></h2>${col==='expenses'&&!item?`<label class="btn ghost sm" id="scanlab" style="margin-bottom:10px">📷 Bon auslesen <input type="file" accept="image/*" capture="environment" hidden data-scanform></label>`:''}<form class="form" id="frm">${formSpec.map(f=>field(f,v[f.k])).join('')}</form>
- ${!NOPH.includes(col)?`<div class="ph" id="fph">${phHTML(formPhotos,true)}</div>${upBtns(['contracts','docs','loans','assets','vehicles'].includes(col))}`:''}
+ ${!NOPH.includes(col)?`<div class="ph" id="fph">${phHTML(formPhotos,true)}</div>${upBtns(['contracts','docs','loans','assets','vehicles','vorsorge'].includes(col))}`:''}
  <div class="acts"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-close>Abbrechen</button></div>`);
  if(col==='expenses'){const dl=document.createElement('datalist');dl.id='dl_t';dl.innerHTML=recentExp().map(r=>`<option value="${esc(r.title)}">`).join('');$('#frm').append(dl)}
  applyIf();$('#frm').addEventListener('change',e=>{applyIf();if(e.target.id==='f_priv')formPriv=e.target.checked;
@@ -748,6 +837,7 @@ function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F
  if(col==='goals'){if(it.kind==='geld'){add('Gespart',money(it.saved)+' von '+money(it.target));const c=it.contrib||{},tot=Object.values(c).reduce((s,v)=>s+num(v),0);add('Beiträge',adults().map(a=>a.name+' '+money(c[a.id]||0)).join(', '));if(tot>0){const w=weights(),lag=adults().map(a=>[a,tot*w[a.id]-num(c[a.id])]).filter(([,d])=>d>=1).sort((x,y)=>y[1]-x[1])[0];add('Nach Schlüssel',lag?lag[0].name+' dürfte '+money(lag[1])+' nachlegen':'ausgeglichen')}}else add('Fortschritt',(num(it.pct)||0)+' %');add('Bis',fd(it.deadline))}
  if(col==='contracts'){const n=cNext(it);add('Anbieter',it.provider);add('Kosten',money(it.cost)+' '+(IV[it.interval]||''));add('Pro Monat',money(monthly(it)));add('Abgebucht von',nm(it.payer));if(it.payer!=='jeder')add('Betrifft',Object.entries(shareMap(it)).map(([k,v])=>nm(k)+' '+Math.round(v*100)+' %').join(', '));add('Abrechnung',it.book?'wird automatisch gebucht':'nicht automatisch');add('Geschäft',bz(it.biz));add('Nummer',it.number);if(n){add('Laufzeit bis',fdl(n.end));add('Kündigen bis',fdl(n.notice))}}
  if(col==='loans'){const st=loanState(it);add('Bei',it.lender);add('Restschuld heute (geschätzt)',money(st.rest));add('Rate',money(it.rate)+' '+(IV[it.interval]||'monatlich'));if(st.end)add('Abbezahlt ca.',st.end.toLocaleDateString('de-DE',{month:'long',year:'numeric'}));if(num(it.interest))add('Zins',String(it.interest).replace('.',',')+' %');if(!it._priv){add('Abgebucht von',nm(it.payer));add('Abrechnung',it.book?'Raten werden gebucht':'nicht automatisch')}else add('Sichtbar','nur für dich')}
+ if(col==='vorsorge'){add('Art',VART[it.art]?.[0]||it.art);add('Für',it._priv?'nur dich (privat)':nm(it.who));if(num(it.beitrag))add('Beitrag',money(it.beitrag)+' / Monat');if(num(it.wert))add('Wert',money(it.wert));if(num(it.rente))add('Erwartete Rente',money(it.rente)+' / Monat');if(num(it.summe))add('Leistung',money(it.summe));add('Stand',fd(it.asOf));add('Läuft bis',fd(it.until));add('Notiz',it.note)}
  if(col==='accounts'){add('Bank',it.bank);add('Art',it.kind);add('Kontostand',money(it.balance));add('Stand',fd(it.asOf));if(!it._priv)add('Gehört',nm(it.owner||'alle'));else add('Sichtbar','nur für dich');if((it.hist||[]).length)add('Verlauf',it.hist.slice(-6).map(h=>fd(h.d)+': '+money(h.b)).join(' · '))}
  if(col==='vehicles'){add('Kennzeichen',it.plate);add('Kilometer',it.km);add('Fährt',nm(it.owner||'alle'));add('TÜV',fd(it.tuev));add('Inspektion',fd(it.service));add('Reifenwechsel',fd(it.tires));add('Versicherung',it.ins);add('Kosten gesamt',money(S.expenses.filter(e=>e.veh===it.id).reduce((s,e)=>s+num(e.amount),0)))}
  if(col==='biz'){add('Art',it.kind);add('Beteiligt',(it.owners||[]).map(nm).join(', '))}
@@ -832,11 +922,11 @@ V.notfall=()=>{const nd=S.docs.filter(d=>d.emerg),ec=H().emerg||'';
 
 /* ================= Trennung / Person verlässt den Haushalt ================= */
 let LV={id:null,decide:{},pet:{}};
-const LCOL=[['contracts','Vertrag','payer'],['loans','Kredit','payer'],['recurring','Dauerauftrag','paidBy'],['accounts','Konto','owner'],['vehicles','Fahrzeug','owner'],['chores','Pflicht','who']];
+const LCOL=[['contracts','Vertrag','payer'],['loans','Kredit','payer'],['recurring','Dauerauftrag','paidBy'],['accounts','Konto','owner'],['vehicles','Fahrzeug','owner'],['chores','Pflicht','who'],['vorsorge','Vorsorge','who']];
 V.trennung=()=>{const others=adults().filter(a=>a.id!==LV.id),p=memberById(LV.id);
  if(!p)return card('Jemand zieht aus',`<p>Haushalte ändern sich – Trennung, Auszug, neue WG. Dieser Ablauf hilft, sauber abzuschließen: offene Beträge, Verträge, gemeinsame Dinge, Tiere und der Zugang zu den Daten.</p><p>Wer verlässt den Haushalt?</p><div class="acts">${members().filter(m=>!m.left).map(m=>`<button class="btn ghost" data-lvp="${esc(m.id)}">${esc(m.name)}</button>`).join('')}</div>`);
  const tr=transfers().filter(t=>t.from===p.id||t.to===p.id);
- const items=LCOL.flatMap(([c,l,f])=>(S[c]||[]).filter(x=>!x._priv&&!x.left&&(x[f]===p.id||(c==='chores'&&(x.rot||[]).includes(p.id)))).map(x=>({c,l,x})));
+ const items=LCOL.flatMap(([c,l,f])=>(S[c]||[]).filter(x=>!x._priv&&!x.kind&&!x.left&&(x[f]===p.id||(c==='chores'&&(x.rot||[]).includes(p.id)))).map(x=>({c,l,x})));
  const sel=(key,cur)=>selO([['',`– offen –`],...others.map(o=>['to:'+o.id,'übernimmt '+o.name]),['end','endet / kündigen'],['go','nimmt '+p.name+' mit']],cur,`data-lvd="${esc(key)}"`);
  const goals=S.goals.filter(g=>g.kind==='geld'&&num(g.saved)>0&&!g.done),assets=S.assets;
  return card(`${esc(p.name)} verlässt den Haushalt`,`<p class="mute">Nichts wird gelöscht. ${esc(p.name)} bleibt in alten Einträgen sichtbar, zählt aber ab dem Abschluss nicht mehr bei neuen Kosten.</p><button class="btn ghost sm" data-lvp="">Andere Person wählen</button>`)
@@ -844,7 +934,7 @@ V.trennung=()=>{const others=adults().filter(a=>a.id!==LV.id),p=memberById(LV.id
  +card('2 · Laufendes neu verteilen',items.length?items.map(({c,l,x})=>`<div class="pctrow"><span><b>${esc(x.title||x.name)}</b> <span class="mute">${l}${x.cost?' · '+money(x.cost):x.rate?' · '+money(x.rate):''}</span></span>${sel(c+':'+x.id,LV.decide[c+':'+x.id]||'')}</div>`).join(''):'<p>✓ Nichts zu verteilen.</p>')
  +((goals.length||assets.length)?card('3 · Rücklagen & gemeinsame Dinge',`${goals.map(g=>{const c=g.contrib||{};return `<p><b>${esc(g.title)}</b>: ${money(g.saved)} gespart – davon ${esc(p.name)} ${money(c[p.id]||0)}</p>`}).join('')}${assets.map(a=>{const c=a.contrib||{},t=Object.values(c).reduce((s,v)=>s+num(v),0),v=num(a.value||a.price);return `<p><b>${esc(a.title)}</b> (Wert ${money(v)}): Anteil ${esc(p.name)} ${t?money(v*num(c[p.id]||0)/t):'–'}</p>`}).join('')}<p class="mute">Zur Orientierung nach Beiträgen. Wie ihr es aufteilt, entscheidet ihr – die App rechnet nur.</p>`):'')
  +(mod('pets')&&S.pets.length?card('4 · Tiere',S.pets.map(t=>`<div class="pctrow"><span>${esc(t.name)}</span>${selO([['stay','bleibt im Haushalt'],['go','geht mit '+p.name]],LV.pet[t.id]||'stay',`data-lvpet="${esc(t.id)}"`)}</div>`).join('')):'')
- +card('5 · Abschluss',`<label class="chk"><input type="checkbox" id="lv_pkg" checked> Mitnahme-Paket für ${esc(p.name)} erstellen (Verträge, Dokumente, Tiere – mit Dateien, unverschlüsselt als Datei zum Weitergeben)</label>
+ +card('5 · Abschluss',`<label class="chk"><input type="checkbox" id="lv_pkg" checked> Mitnahme-Paket für ${esc(p.name)} erstellen (Verträge, Dokumente, Tiere – mit Dateien, verschlüsselt mit eigenem Export-Passwort)</label>
   <div class="acts"><button class="btn" data-lvgo>Abschließen</button></div>`)
  +card('6 · Zugang beenden – wichtig',`<p>Alle im Haushalt nutzen denselben Zugangsschlüssel und dasselbe Passwort. Damit ${esc(p.name)} nicht mehr mitlesen kann:</p>
   <ol class="steps"><li>Bei GitHub <b>einen neuen Zugangsschlüssel</b> erstellen und den alten löschen (<a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Schlüssel verwalten</a>). Neuen Schlüssel unter Haushalt → Sicherheit eintragen.</li>
@@ -863,7 +953,7 @@ async function leaveGo(){const p=memberById(LV.id);if(!p)return;const T=ymd(new 
  const hh={...S.hh,members:members().map(m=>m.id===p.id?{...m,left:T,share:0,care:false}:m)};DATA.meta.household={...hh,_u:Date.now(),_by:me};ch.add('meta');
  rebuild();for(const c of ch)await save(c);
  if($('#lv_pkg')?.checked){toast('Paket wird erstellt …');const files={};for(const x of[...go.docs,...go.pets])for(const ph of x.photos||[]){try{const sha=FILES[fpath(ph.id)];if(!sha)continue;const pl=await dec(await blob(sha,true),(ph.k?'pfiles/':'files/')+ph.id,ph.k?PKEY:KEY);files[ph.id]={type:ph.type||'image/jpeg',t:ph.t,b64:b64(pl)}}catch{}}
-  download('zuhause-paket-'+p.name.toLowerCase().replace(/[^a-z0-9äöüß]+/g,'-')+'.json',JSON.stringify({type:'zuhause-paket',v:1,person:p.name,date:T,items:go,petLog:S.petLog.filter(l=>go.pets.some(t=>t.id===l.pet)),files}),'application/json')}
+  await offerExport('zuhause-paket-'+ymd(new Date())+'.json',{type:'zuhause-paket',v:1,person:p.name,date:T,items:go,petLog:S.petLog.filter(l=>go.pets.some(t=>t.id===l.pet)),files},'Paket für '+p.name,p.name)}
  toast(p.name+' ist ausgetragen. Jetzt Zugang beenden (Schritt 6).');LV.done=true;render()}
 async function importPaket(d){let n=0;const map={},ch=new Set();
  const reup=async ph=>{const f=d.files?.[ph.id];if(!f)return null;const id=uid(),bytes=await enc(unb64(f.b64),'files/'+id);try{const r=await putFile(fpath(id),bytes,'');FILES[fpath(id)]=r.content.sha}catch{await idb.set('up:'+id,{path:fpath(id),bytes});const q=(await idb.get('upq'))||[];q.push(id);await idb.set('upq',q)}return{id,t:f.t,type:f.type}};
@@ -1043,7 +1133,7 @@ function dateAny(s){s=String(s||'').trim();let m=s.match(/^(\d{4})-(\d{2})-(\d{2
  m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return y+'-'+pad(m[1])+'-'+pad(m[2])}return ''}
 function detectImport(name,text){const low=name.toLowerCase();
  if(/\.ics$/.test(low)||/BEGIN:VCALENDAR/.test(text))return{kind:'ics',events:icsParse(text)};
- if(/^\s*\{/.test(text)){try{const j=JSON.parse(text);if(j.type==='zuhause-paket')return{kind:'paket',data:j}}catch{}}
+ if(/^\s*\{/.test(text)){try{const j=JSON.parse(text);if(j.type==='zuhause-paket')return{kind:'paket',data:j};if(j.type==='zuhause-verschluesselt')return{kind:'enc',data:j}}catch{}}
  if(/<Document[\s>][\s\S]*camt\.05[234]/i.test(text)||/<BkToCstmrStmt>/.test(text)){const tx=camtParse(text);return{kind:'bank',fmt:'CAMT',tx,acct:tx.acct,bal:tx.bal}}
  const rows=csvParse(text);if(!rows.length)return null;const H=rows[0].map(h=>h.toLowerCase());
  if(H[0]==='date'&&H.includes('description')&&H.includes('cost')&&H.includes('currency'))return{kind:'splitwise',rows,persons:rows[0].slice(5)};
@@ -1099,6 +1189,7 @@ function suggestTx(t,owner){const key=mKey(t.name||t.memo),rule=S.rules.find(r=>
 function accOwner(a){return !a?null:a._priv?me:(a.owner&&a.owner!=='alle'?a.owner:'konto')}
 function impStart(file){readText(file).then(text=>{const d=detectImport(file.name,text);
  if(!d){toast('Dieses Format kenne ich nicht. Bitte CSV, CAMT (XML) oder .ics verwenden.');return}
+ if(d.kind==='enc'){IMP=null;EXP={enc:d.data,file:file.name};openSheet(`<h2>Verschlüsselte Datei<button class="x" data-close aria-label="Schließen">×</button></h2><p>Bitte das Export-Passwort eingeben, das beim Speichern angezeigt wurde.</p><form id="expopenf" class="cmf"><input id="exp_pw" class="inl" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-…"><button class="btn">Öffnen</button></form>`);return}
  IMP={...d,file:file.name,owner:me,acc:''};
  if(d.kind==='bank'){const h=d.acct?fnv('iban:'+d.acct):'',a=h&&S.accounts.find(x=>x.ibanH===h);IMP.ibanH=h;if(a){IMP.acc=a.id;IMP.owner=accOwner(a)}IMP.sug=d.tx.slice(0,400).map(t=>suggestTx(t,IMP.owner))}
  if(d.kind==='splitwise')IMP.map=Object.fromEntries(d.persons.map((p,i)=>[p,(members().find(m=>m.name.toLowerCase().split(' ')[0]===p.toLowerCase().split(' ')[0])||adults()[i]||{}).id||'']));
@@ -1173,6 +1264,15 @@ async function impGo(){const k=IMP.kind,src=IMP.file;let n=0;const ch=new Set();
    n+=bulk('events',[[id,{title:e.title||'Termin',allday:e.s.all,d1:e.s.d,t1:e.s.t,d2:e.e?.d||e.s.d,t2:e.e?.t||'',away,care:{},note:[e.loc,e.note].filter(Boolean).join('\n').slice(0,500),imported:'ics',by:me,ts:Date.now()}]])}ch.add('events')}
  const acc=k==='bank'&&IMP?.acc;IMP=null;rebuild();for(const c of ch)await save(c);toast(n?n+' Einträge übernommen':'Nichts Neues – alles schon vorhanden');location.hash=k==='ics'?'kalender':acc?'konten':'geld'}
 /* ================= Export: Kalender & Sicherung ================= */
+// Exporte verlassen die App nur verschlüsselt (Argon2id + AES-256-GCM, eigenes Export-Passwort)
+async function sealExport(obj,pass){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),k=await crypto.subtle.importKey('raw',await argon(pass,salt,32),'AES-GCM',false,['encrypt']);
+ const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode('zuhause-export')},k,te.encode(JSON.stringify(obj))));
+ return JSON.stringify({type:'zuhause-verschluesselt',v:1,kdf:'argon2id',m:ARGON.m,t:ARGON.t,p:ARGON.p,salt:b64(salt),iv:b64(iv),ct:b64(ct)})}
+async function openExport(j,pass){const prm={m:+j.m||ARGON.m,t:+j.t||ARGON.t,p:+j.p||ARGON.p},k=await crypto.subtle.importKey('raw',await argon(pass,unb64(j.salt),32,prm),'AES-GCM',false,['decrypt']);
+ return JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(j.iv),additionalData:te.encode('zuhause-export')},k,unb64(j.ct))))}
+let EXP=null;
+async function offerExport(name,obj,title,who){toast('Verschlüssele …');const pass=genPass();EXP={name,txt:await sealExport(obj,pass)};
+ openSheet(`<h2>${esc(title)}<button class="x" data-close aria-label="Schließen">×</button></h2><p>Die Datei ist <b>verschlüsselt</b>. Öffnen lässt sie sich nur mit diesem Export-Passwort${who?' – gib es '+esc(who)+' getrennt von der Datei weiter (persönlich oder am Telefon, nicht in derselben Nachricht)':' – notiere es an einem sicheren Ort'}:</p><p><code style="font-size:18px;user-select:all">${esc(pass)}</code></p><div class="acts"><button class="btn" data-expgo="1">Datei speichern</button><button class="btn ghost" data-close>Fertig</button></div>`)}
 function download(name,text,type){const b=new Blob([text],{type}),f=new File([b],name,{type});
  if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:name}).catch(()=>{});return}
  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.append(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(a.href)},4000)}
@@ -1195,6 +1295,14 @@ function ics(){
 
 /* ================= Klicks ================= */
 document.addEventListener('submit',e=>{if(e.target.id==='chatf'){e.preventDefault();sendChat();return}
+ if(e.target.id==='vpf'){e.preventDefault();if(!PKEY){toast('Erst den privaten Bereich öffnen');return}const P=vsProfile()||{kind:'profil'},o={...P};
+  for(const k of['netto','geburtsjahr','rentenalter','ziel','notmonate','rendite','abzug','leben','extra']){const v=$('#vp_'+k)?.value;o[k]=v===''||v==null?'':num(v)}
+  if(!o.netto){toast('Bitte dein Nettoeinkommen eintragen');return}toast('Gespeichert – nur für dich');put('priv:vorsorge','profil-'+me,o);return}
+ if(e.target.id==='expopenf'){e.preventDefault();const pw=$('#exp_pw').value.trim(),src=EXP;if(!pw||!src?.enc)return;toast('Entschlüssele …');
+  openExport(src.enc,pw).then(o=>{closeSheet();EXP=null;
+   if(o.type==='zuhause-paket'){IMP={kind:'paket',data:o,file:src.file,owner:me,acc:''};if(location.hash==='#import')render();else location.hash='import'}
+   else if(o.type==='zuhause-sicherung'){EXP={name:src.file.replace(/\.json$/,'')+'-lesbar.json',txt:JSON.stringify(o,null,1)};openSheet(`<h2>Sicherung entschlüsselt<button class="x" data-close aria-label="Schließen">×</button></h2><p>Vom ${esc(fd(String(o.exportiert||'').slice(0,10)))} · ${COLS.reduce((n,k)=>n+(o[k]||[]).length,0)} Einträge.</p><p class="mute">Nur für den Notfall: Die lesbare Datei ist <b>unverschlüsselt</b>. Danach am besten wieder löschen.</p><div class="acts"><button class="btn ghost" data-expgo="1">Lesbar speichern</button><button class="btn" data-close>Schließen</button></div>`)}
+   else toast('Unbekannter Inhalt')}).catch(()=>toast('Passwort falsch oder Datei beschädigt'));return}
  if(e.target.id==='vkf'){e.preventDefault();const from=($('#vk_from').value||curMonth()).slice(0,7),rm={};let tot=0;for(const a of adults()){const x=Math.max(0,num($('#vk_'+a.id)?.value));rm[a.id]=Math.round(x*100)/100;tot+=x}
   if(!tot){toast('Bitte Beiträge eintragen');return}
   const ps=vkP().map(p=>({...p,rates:[...(p.rates||[])]})),last=ps[ps.length-1];
@@ -1211,7 +1319,7 @@ document.addEventListener('click',async e=>{
  let t=e.target;while(t&&t!==document.body&&!(t.dataset&&Object.keys(t.dataset).some(k=>!['k','ph','ty','pk','ok','mid','keep'].includes(k))))t=t.parentElement;if(!t||t===document.body)return;const d=t.dataset;
  if('done' in d){e.stopPropagation();if(detail)closeSheet();await completeChore(d.done);return}
  if('fix' in d){const[s,en,who]=d.fix.split(':'),a=new Date(+s),b=new Date(+en);openForm('events',null,{title:'Betreuung',d1:ymd(a),t1:ft(a),d2:ymd(b),t2:ft(b),care:Object.fromEntries((who||'').split(',').filter(Boolean).map(x=>[x,'sitter']))});return}
- if('new' in d){const pre={};if(d.preBiz)pre.biz=d.preBiz;openForm(d.new,null,pre);return}
+ if('new' in d){const pre={};if(d.preBiz)pre.biz=d.preBiz;if(d.prePriv)pre.priv=true;openForm(d.new,null,pre);return}
  if('open' in d){const[c,id]=d.open.split(':');openDetail(c,id);return}
  if('close' in d){closeSheet();return}
  if('save' in d){saveForm();return}
@@ -1226,6 +1334,11 @@ document.addEventListener('click',async e=>{
  if('big' in d){const u=URLS[d.big];if(!u)return;const o=document.createElement('div');o.className='big-img';const im=document.createElement('img');im.src=u;im.alt='Foto';const b=document.createElement('button');b.className='x';b.textContent='×';b.setAttribute('aria-label','Schließen');o.append(im,b);o.onclick=()=>o.remove();document.body.append(o);return}
  if('rmph' in d){if(!formSpec&&view==='tiere'){const p=S.pets.find(x=>x.id===(sub.pet||S.pets[0]?.id));if(!p)return;const ph=[...(p.photos||[])];const[r]=ph.splice(+d.rmph,1);await put('pets',p.id,{...p,photos:ph});if(r)rmFile(r.id);return}formPhotos.splice(+d.rmph,1);$('#fph').innerHTML=phHTML(formPhotos,true);return}
  if('gs' in d){sub.geld=d.gs;render();return}
+ if('vpcheck' in d){const P=vsProfile();if(P){toast('Danke! Nächste Erinnerung in 6 Monaten.');await put('priv:vorsorge','profil-'+me,{...P,checked:ymd(new Date())})}return}
+ if('vpshare' in d){const c=vsCheck();if(!c)return;openSheet(`<h2>Ampel teilen?<button class="x" data-close aria-label="Schließen">×</button></h2><p>Die anderen sehen dann nur das:</p><p>${c.A.map(a=>vDot(a.st)+' '+esc(VTN[a.k]||a.k)).join(' &nbsp; ')}</p><p class="mute">Keine Beträge, kein Einkommen, keine Verträge.</p><div class="acts"><button class="btn" data-vpshareok="1">Teilen</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
+ if('vpshareok' in d){const c=vsCheck();closeSheet();if(!c)return;toast('Ampel geteilt');await put('vorsorge','teilen-'+me,{kind:'teilen',who:me,at:new Date().toISOString(),lights:Object.fromEntries(c.A.map(a=>[a.k,a.st]))});return}
+ if('vpunshare' in d){toast('Nicht mehr geteilt');await del('vorsorge','teilen-'+me);return}
+ if('expgo' in d){if(EXP?.txt)download(EXP.name,EXP.txt,'application/json');return}
  if('vksplit' in d){const tot=num($('#vk_tot')?.value);if(!tot){$('#vk_tot')?.focus();return}const w=weights();for(const a of adults()){const i=$('#vk_'+a.id);if(i)i.value=(Math.round(tot*(w[a.id]||0)*100)/100).toFixed(2)}return}
  if('vkoff' in d){openSheet(`<h2>Kasse beenden?<button class="x" data-close aria-label="Schließen">×</button></h2><p>Ab morgen werden gemeinsame Ausgaben wieder nach Schlüssel verrechnet. Der bisherige Kassenstand bleibt in eurer Bilanz erhalten.</p><div class="acts"><button class="btn" data-vkoffok="1">Beenden</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
  if('vkoffok' in d){closeSheet();const ps=vkP().map(p=>({...p})),l=ps[ps.length-1];if(l&&!l.end){const t=new Date();t.setDate(t.getDate()+1);l.end=ymd(t)}toast('Kasse beendet');await put('meta','household',{...S.hh,vk:{periods:ps}});return}
@@ -1256,7 +1369,7 @@ document.addEventListener('click',async e=>{
   rebuild();await save('meta');if(DATA.pets)await save('pets');location.hash='willkommen';return}
  if('addm' in d){if(freezeKeys())await save('expenses');const ms=[...members(),{id:uid().slice(0,8),name:d.addm==='child'?'Kind':'Person',kind:d.addm,...(d.addm==='child'?{care:true}:{})}];await put('meta','household',{...S.hh,members:ms});return}
  if('rmm' in d){if(t.dataset.sure&&freezeKeys())await save('expenses');if(!t.dataset.sure){t.dataset.sure='1';t.textContent='?';toast('Nochmal tippen zum Entfernen. Einträge der Person bleiben erhalten.');return}await put('meta','household',{...S.hh,members:members().filter(m=>m.id!==d.rmm)});return}
- if('export' in d){const o={exportiert:new Date().toISOString(),haushalt:S.hh};COLS.forEach(k=>o[k]=S[k].filter(x=>!x._priv&&!x.work));download('zuhause-sicherung-'+ymd(new Date())+'.json',JSON.stringify(o,null,1),'application/json');return}
+ if('export' in d){const o={exportiert:new Date().toISOString(),haushalt:S.hh};COLS.forEach(k=>o[k]=S[k].filter(x=>!x._priv&&!x.work));o.type='zuhause-sicherung';await offerExport('zuhause-sicherung-'+ymd(new Date())+'.json',o,'Sicherung');return}
  if('logout' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await idb.clear();location.reload();return}
  if('connect' in d){t.disabled=true;try{await connect()}finally{t.disabled=false}return}
  if('payin' in d){const v=numIn($('#payin').value);if(!v){toast('Betrag eingeben');return}const g=S.goals.find(x=>x.id===detail.id);const n={...g};n.saved=Math.round((num(g.saved)+v)*100)/100;n.contrib={...(g.contrib||{})};n.contrib[me]=Math.round(((n.contrib[me]||0)+v)*100)/100;closeSheet();toast(money(v)+' eingezahlt');await put('goals',g.id,n);return}

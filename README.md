@@ -12,11 +12,25 @@ Anpassbare Haushalts-App für Paare, Familien und WGs, mit Kindern und Haustiere
 - Alles wird **auf dem Handy verschlüsselt**, bevor es hochgeladen wird: AES-256-GCM mit einem Schlüssel aus eurem Haushalts-Passwort (Argon2id, 64 MB, 3 Durchläufe). Fotos und PDFs werden ebenfalls verschlüsselt.
 - GitHub sieht nur unlesbare Dateien. Wer das Passwort nicht kennt, kann nichts lesen. Das gilt auch für euch: **Passwort vergessen = Daten weg.**
 - Die App nutzt keine Tracker und keine fremden Server oder Schriften. Sie spricht nur mit `api.github.com`, festgelegt per Content-Security-Policy.
-- **Privater Bereich:** Jede Person kann eigene Kredite und Konten mit einem zusätzlichen, eigenen Passwort verschlüsseln. Die anderen können diese Daten nicht lesen, auch nicht mit dem Haushalts-Passwort.
+- **Privater Bereich:** Jede Person kann eigene Kredite, Konten und ihre Vorsorge mit einem zusätzlichen, eigenen Passwort verschlüsseln. Die anderen können diese Daten nicht lesen, auch nicht mit dem Haushalts-Passwort.
 - **Auf dem Gerät:** Die App ist mit Face ID bzw. Fingerabdruck (Passkey) oder einer PIN gesperrt und sperrt sich nach 10 Minuten im Hintergrund. Nach 10 falschen PINs wird das Gerät zurückgesetzt.
 - Dateinamen im Repo sind verschleiert, jede Datei ist kryptografisch an ihren Zweck gebunden. Das Haushalts-Passwort lässt sich jederzeit ändern, dabei wird alles neu verschlüsselt.
 - **Belegerkennung:** läuft komplett auf dem Gerät (Tesseract mit deutschem Sprachmodell, liegt in `vendor/ocr`). Kein Bild geht an einen Erkennungsdienst.
 - Nicht hineinschreiben: Passwörter, PINs, IBAN, Kartennummern. 
+- **Exporte** (Sicherung, Mitnahme-Paket) sind verschlüsselt (Argon2id + AES-256-GCM) mit einem eigenen Export-Passwort, das nur beim Speichern angezeigt wird.
+- **Weitere Schutzmaßnahmen:** Die App lässt sich nicht in fremde Seiten einbetten (Schutz vor Clickjacking), verschleiert ihren Inhalt in der App-Übersicht des Handys, sendet keinen Referrer, und Fotos werden vor dem Hochladen neu gespeichert (Standort- und Kamera-Daten fallen weg). Alle Texte werden vor der Anzeige maskiert; die Content-Security-Policy verbietet zusätzlich jedes eingeschleuste Skript.
+
+## Sicherheit: Was die Veröffentlichung hier bedeutet
+
+**Für alle, die die App nutzen:**
+- Dieses Repo enthält nur Programmcode – **keine Daten, keine Schlüssel, keine Zugänge**. Wer den Code liest, erfährt nichts über Haushalte, die ihn nutzen, und bekommt keinen Weg zu deren Daten: Ohne den Zugangsschlüssel zum jeweiligen privaten Daten-Repo und ohne das Haushalts-Passwort ist nichts zu holen. Die Verschlüsselung ist offen dokumentiert und beruht nicht darauf, dass der Code geheim bleibt.
+- Der Herausgeber dieses Repos **erhält keinerlei Daten**: keine Konten, keine Nutzungsstatistik, keine Kopie. Die App spricht ausschließlich mit eurem eigenen Daten-Repo bei GitHub.
+- **Am sichersten: eine eigene Kopie.** Forkt dieses Repo in euer eigenes GitHub-Konto und schaltet dort GitHub Pages ein. Dann läuft nur Code, den ihr kontrolliert, und spätere Änderungen hier erreichen euch erst, wenn ihr sie übernehmt. Wer die Version hier direkt nutzt, vertraut darauf, dass der Herausgeber und sein GitHub-Konto sicher sind.
+- Euer GitHub-Konto ist der Schlüssel zu allem: Passkey oder Zwei-Faktor-Anmeldung einschalten, Zugangsschlüssel nur für das Daten-Repo und mit Ablaufdatum erstellen.
+- **Eigene Webseiten trennen:** Alle GitHub-Pages-Seiten eines Kontos teilen sich eine Adresse (`name.github.io`). Veröffentlicht im selben Konto keine weiteren Pages-Seiten mit fremdem Code – oder hostet die App in einer eigenen GitHub-Organisation bzw. einem eigenen Konto.
+- Arbeitskalender: Ein veröffentlichter Outlook-Kalender-Link ist für jeden lesbar, der ihn kennt. Nur mit Erlaubnis eurer IT nutzen und den Link nur als Secret im privaten Daten-Repo ablegen.
+
+**Grenzen, ehrlich gesagt:** Wer euer entsperrtes Handy in der Hand hat, sieht, was die App zeigt. Eine 6-stellige PIN ist schwächer als Face ID/Fingerabdruck. Ohne Gerätesperre („nicht empfohlen“) liegt der Schlüssel offen auf dem Gerät. GitHub sieht, wann und wie viele verschlüsselte Dateien sich ändern, aber nicht, was drinsteht.
 
 ## Einrichtung (einmalig, ca. 10 Minuten)
 
@@ -56,6 +70,20 @@ App-Updates kommen automatisch: Was in diesem Repo landet, haben beide beim näc
 - **Virtuelle Kasse (für Haushalte ohne gemeinsames Konto):** Unter Geld → Kasse legt jede Person einen Monatsbeitrag fest (oder einen Gesamtbetrag, der nach Schlüssel aufgeteilt wird). Es fließt kein Geld. Gemeinsame Ausgaben gehen von der Kasse ab, egal wer sie bezahlt hat. Die App zeigt den Kassenstand, wer im Plus oder Minus ist und welcher Ausgleich nötig ist. Beiträge lassen sich ab einem Monat ändern, die Kasse lässt sich beenden, ohne dass sich alte Abrechnungen ändern.
 - **Dein Abgleich:** Für jede Person zeigt die App, wie viel für Gemeinsames auf dem eigenen Konto liegen sollte: Kassengeld, das noch bei dir liegt, offene Überweisungen und gemeinsame Verträge, die diesen Monat noch von deinem Konto abgehen. Mit eingetragenem Kontostand (gern im privaten Bereich) zeigt sie auch, was davon frei ist.
 - **Töpfe:** Monatsbudget für Essen, Freizeit usw. Bei „Rest mitnehmen“ spart der Topf an, z. B. für Urlaub.
+
+## Vorsorge (Alter, Notgroschen, Krankheit)
+
+Unter Mehr → Vorsorge legt jede Person ihren **privaten** Vorsorge-Check an: Nettoeinkommen, Geburtsjahr, gesetzliche Rente laut Renteninformation, Betriebsrente, Riester/Rürup, Depot, Notgroschen und Versicherungen (Krankenversicherung, Berufsunfähigkeit, Haftpflicht, Risikoleben, Pflege). Die App prüft mit Faustregeln (alle Annahmen änderbar):
+
+- **Notgroschen:** 3–6 Monatsausgaben griffbereit?
+- **Ausgaben & Einkommen:** Passt der Lebensstil zum Netto? Die Ausgaben schätzt die App aus euren gemeinsamen Ausgaben, nicht gebuchten Verträgen und privaten Krediten – oder du trägst sie selbst ein.
+- **Kredite:** Ratenlast im Verhältnis zum Einkommen.
+- **Altersvorsorge:** erwartete Renten (abzüglich Steuer/KV) plus angespartes Vermögen (4-%-Entnahme) gegen dein Ziel, z. B. 80 % vom Netto – mit der Sparrate, die die Lücke schließen würde.
+- **Vorsorge-Quote:** 10–15 % vom Netto.
+- **Krankheit & Risiken:** Grundschutz vorhanden?
+- **Aktualität:** veraltete Stände; alle 6 Monate erinnert die Startseite an den Check (nur dich).
+
+Alles liegt im privaten Bereich. Mit dem Haushalt teilen lässt sich **nur die Ampel**, ohne Beträge; daraus macht die App Gesprächsanlässe. Keine Finanz- oder Versicherungsberatung – für Entscheidungen: Verbraucherzentrale, Rentenberatung der Deutschen Rentenversicherung, Schuldnerberatung.
 
 ## Arbeitskalender (optional, Microsoft 365)
 
@@ -108,4 +136,4 @@ Doppelt importieren ist ausgeschlossen, die App erkennt bereits übernommene Ein
 
 ## Sicherung
 
-Mehr → Haushalt → „Sicherung herunterladen“ speichert alle Einträge als lesbare JSON-Datei. Zusätzlich bleibt jede Änderung als Version im Daten-Repo erhalten (Git-Historie, verschlüsselt).
+Mehr → Haushalt → „Sicherung herunterladen“ speichert alle gemeinsamen Einträge als verschlüsselte Datei. Das Export-Passwort wird dabei einmal angezeigt – gut aufheben. Öffnen lässt sie sich über „Daten importieren“. Zusätzlich bleibt jede Änderung als Version im Daten-Repo erhalten (Git-Historie, verschlüsselt).
