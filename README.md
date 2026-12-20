@@ -53,6 +53,8 @@ App-Updates kommen automatisch: Was in diesem Repo landet, haben beide beim näc
 - **Ausgaben:** Wer zahlt, trägt ein. Aufgeteilt wird nach Schlüssel, für eine Person allein oder nach eigenem Prozentsatz.
 - **Ausgleich:** Die App zeigt, wer wem wie viel schuldet. Ihr überweist und tragt den Ausgleich ein.
 - **Rücklagen und Ziele:** Sparziele mit Beiträgen pro Person, die App zeigt, wer nach Schlüssel nachlegen müsste. Die optionale „gemeinsame Kasse“ ist für Geld, das ihr tatsächlich gemeinsam zurücklegt.
+- **Virtuelle Kasse (für Haushalte ohne gemeinsames Konto):** Unter Geld → Kasse legt jede Person einen Monatsbeitrag fest (oder einen Gesamtbetrag, der nach Schlüssel aufgeteilt wird). Es fließt kein Geld. Gemeinsame Ausgaben gehen von der Kasse ab, egal wer sie bezahlt hat. Die App zeigt den Kassenstand, wer im Plus oder Minus ist und welcher Ausgleich nötig ist. Beiträge lassen sich ab einem Monat ändern, die Kasse lässt sich beenden, ohne dass sich alte Abrechnungen ändern.
+- **Dein Abgleich:** Für jede Person zeigt die App, wie viel für Gemeinsames auf dem eigenen Konto liegen sollte: Kassengeld, das noch bei dir liegt, offene Überweisungen und gemeinsame Verträge, die diesen Monat noch von deinem Konto abgehen. Mit eingetragenem Kontostand (gern im privaten Bereich) zeigt sie auch, was davon frei ist.
 - **Töpfe:** Monatsbudget für Essen, Freizeit usw. Bei „Rest mitnehmen“ spart der Topf an, z. B. für Urlaub.
 
 ## Arbeitskalender (optional, Microsoft 365)

@@ -231,13 +231,65 @@ function weights(){const a=adults(),w={};let t=0;for(const m of a){const v=num(m
 const keyTxt=()=>adults().map(m=>`${m.name} ${Math.round(weights()[m.id]*100)} %`).join(' / ');
 function shareMap(e){const s=e.split||e.share||'key';if((s==='key'||s==='h')&&e.kw)return e.kw;if(s==='abs'){const a=num(e.amount)||1,o={};for(const[k,v]of Object.entries(e.shares||{}))o[k]=num(v)/a;return o}if(s==='custom'){const c=e.shares||{};let t=0;for(const k in c)t+=num(c[k]);if(t>0){const o={};for(const k in c)o[k]=num(c[k])/t;return o}}if(memberById(s))return{[s]:1};return weights()}
 function nets(){const n={};members().filter(m=>m.kind!=='child').forEach(m=>n[m.id]=0);
- for(const e of S.expenses){if(e.paidBy==='konto'||(e.biz&&!e.settle))continue;const a=num(e.amount);if(memberById(e.paidBy))n[e.paidBy]=(n[e.paidBy]||0)+a;const sm=e.settle?{[e.split]:1}:shareMap(e);for(const k in sm)n[k]=(n[k]||0)-a*sm[k]}
+ for(const e of S.expenses){if(e.paidBy==='konto'||(e.biz&&!e.settle)||vkIn(e))continue;const a=num(e.amount);if(memberById(e.paidBy))n[e.paidBy]=(n[e.paidBy]||0)+a;const sm=e.settle?{[e.split]:1}:shareMap(e);for(const k in sm)n[k]=(n[k]||0)-a*sm[k]}
+ if(vkAny()){const v=vkState();for(const k in v.per)n[k]=(n[k]||0)+v.per[k].s}
  for(const k in n)n[k]=Math.round(n[k]*100)/100;return n}
+// ---- Virtuelle Kasse: Monatsbeiträge pro Person, kein echtes Konto ----
+const vkP=()=>S.hh?.vk?.periods||[];
+const vkAny=()=>vkP().length>0;
+const VK=()=>{const p=vkP(),l=p[p.length-1];return l&&!l.end?l:null};
+const mAdd=(m,k)=>{const[y,mo]=m.split('-').map(Number);return ymd(new Date(y,mo-1+k,1)).slice(0,7)};
+const vkEndM=p=>{if(!p.end)return null;const d=pd(p.end);d.setDate(d.getDate()-1);return ymd(d).slice(0,7)};
+const vkPer=ds=>{ds=String(ds||'');return vkP().find(p=>ds>=p.start+'-01'&&(!p.end||ds<p.end))};
+function vkIn(e){if(!vkAny()||e.settle||e.biz||e.paidBy==='konto'||!memberById(e.paidBy)||!vkPer(e.date))return false;return Object.values(shareMap(e)).filter(x=>x>0).length>1}
+function vkRate(p,m,id){const r=(p.rates||[]).filter(x=>x.from<=m).sort((a,b)=>a.from<b.from?-1:1).pop()||(p.rates||[])[0];return num(r?.m?.[id])}
+function vkState(upto){upto=upto||curMonth();const o={K:0,inM:0,outM:0,per:{}},ps=members().filter(m=>m.kind!=='child');ps.forEach(p=>o.per[p.id]={c:0,p:0,s:0});
+ for(const pr of vkP()){const em=vkEndM(pr);for(let m=pr.start,i=0;m<=upto&&(!em||m<=em)&&i<600;m=mAdd(m,1),i++)for(const p of ps){if(p.left&&String(p.left).slice(0,7)<m)continue;const r=vkRate(pr,m,p.id);o.per[p.id].c+=r;if(m===upto)o.inM+=r}}
+ for(const e of S.expenses){if(!vkIn(e)||String(e.date).slice(0,7)>upto)continue;const a=num(e.amount);if(o.per[e.paidBy])o.per[e.paidBy].p+=a;if(inMonth(e.date,upto))o.outM+=a}
+ let C=0,P=0;for(const k in o.per){const x=o.per[k];x.s=Math.round((x.p-x.c)*100)/100;C+=x.c;P+=x.p}o.K=Math.round((C-P)*100)/100;return o}
+function dueThis(start,every,dayFix){const st=pd(start);if(isNaN(st))return null;const[cy,cm]=curMonth().split('-').map(Number),diff=(cy-st.getFullYear())*12+(cm-1-st.getMonth()),ev=Math.max(1,+every||1);if(diff<0||diff%ev)return null;
+ const day=dayFix?Math.min(28,Math.max(1,+dayFix)):Math.min(st.getDate(),new Date(cy,cm,0).getDate());return new Date(cy,cm-1,day)}
+function vkUpcoming(who){const cm=curMonth(),t=new Date(),out=[],ids=new Set(S.expenses.map(e=>e.id)),sh=x=>!memberById(x||'key');
+ const chk=(id,d,title,amt)=>{if(d&&d>t&&!ids.has(id)&&num(amt))out.push({title,amt:num(amt),d})};
+ for(const r of S.recurring)if(!r.paused&&r.kind!=='in'&&!r.biz&&r.paidBy===who&&sh(r.split))chk('rec-'+r.id+'-'+cm,dueThis(r.start,r.every,r.day||1),r.title,r.amount);
+ for(const c of S.contracts)if(c.book&&!c.biz&&c.payer===who&&sh(c.share))chk('con-'+c.id+'-'+cm,dueThis(c.first,c.interval,0),c.title,c.cost);
+ for(const l of S.loans)if(!l._priv&&l.book&&!l.biz&&l.payer===who&&sh(l.share))chk('loan-'+l.id+'-'+cm,dueThis(l.first,l.interval||1,0),'Rate: '+l.title,l.rate);
+ return out.sort((a,b)=>a.d-b.d)}
+function vkForm(){const v=VK(),cur=v?(v.rates||[]).filter(x=>x.from<=curMonth()).sort((a,b)=>a.from<b.from?-1:1).pop()?.m||{}:{};
+ return `<form id="vkf"><div class="grid2">${adults().map(a=>`<label class="fld">${esc(a.name)} pro Monat<input class="inl" type="number" inputmode="decimal" step="0.01" min="0" id="vk_${esc(a.id)}" value="${cur[a.id]!=null?esc(cur[a.id]):''}" placeholder="0"></label>`).join('')}</div>
+ <div class="cmf" style="margin:8px 0"><input class="inl" type="number" inputmode="decimal" id="vk_tot" placeholder="Gesamt pro Monat, z. B. 900"><button type="button" class="btn ghost" data-vksplit="1">Nach Schlüssel</button></div>
+ <label class="fld">Gilt ab Monat<input class="inl" type="month" id="vk_from" value="${curMonth()}"></label>
+ <div class="acts"><button class="btn">${v?'Beiträge speichern':'Kasse starten'}</button>${v?'<button type="button" class="btn ghost" data-vkoff="1">Kasse beenden</button>':''}</div></form>`}
+function abgleich(){if(!memberById(me)||memberById(me).kind==='child')return '';const v=VK(),st=vkState(),x=st.per[me]||{s:0},up=vkUpcoming(me),upS=up.reduce((s,u)=>s+u.amt,0),tr=transfers(),out=tr.filter(t=>t.from===me),inn=tr.filter(t=>t.to===me),outS=out.reduce((s,t)=>s+t.amt,0);
+ const held=vkAny()?Math.max(0,-x.s):outS,need=vkAny()?Math.max(held,upS):outS+upS;
+ const acc=S.accounts.filter(a=>a._priv||a.owner===me),bal=acc.reduce((s,a)=>s+num(a.balance),0),asOf=acc.map(a=>a.asOf).filter(Boolean).sort()[0];
+ let b=`<div class="big">${money(need)}</div><p class="mute" style="margin:2px 0 10px">sollten heute für Gemeinsames auf deinem Konto liegen</p><dl class="facts">`;
+ if(v)b+=`<dt>Dein Beitrag</dt><dd>${money(vkRate(v,curMonth(),me))} / Monat</dd>`;
+ if(vkAny())b+=x.s<0?`<dt>Kassengeld bei dir</dt><dd>${money(-x.s)}</dd>`:`<dt>Die Kasse schuldet dir</dt><dd>${money(x.s)}</dd>`;
+ for(const t of out)b+=`<dt>An ${esc(nm(t.to))} überweisen</dt><dd>${money(t.amt)}</dd>`;
+ for(const t of inn)b+=`<dt>Bekommst du von ${esc(nm(t.from))}</dt><dd>${money(t.amt)}</dd>`;
+ b+=up.length?up.map(u=>`<dt>${esc(u.title)} (${esc(fd(ymd(u.d)))})</dt><dd>− ${money(u.amt)}</dd>`).join(''):`<dt>Noch abzubuchen diesen Monat</dt><dd>nichts</dd>`;
+ b+='</dl>';
+ if(acc.length)b+=`<dl class="facts" style="margin-top:8px"><dt>Dein Kontostand laut App${asOf?' ('+esc(fd(asOf))+')':''}</dt><dd>${money(bal)}</dd><dt><b>Frei für dich</b></dt><dd><b${bal-need<0?' style="color:var(--coral)"':''}>${money(bal-need)}</b></dd></dl>`;
+ else b+=`<p class="mute">Trag dein Konto unter <a href="#konten">Konten</a> ein (gern im privaten Bereich) oder lade einen Auszug hoch, dann zeigt die App, was davon frei ist.</p>`;
+ return card('Dein Abgleich',b+`<p class="mute">Abbuchungen für Gemeinsames ${vkAny()?'zahlst du aus dem Kassengeld bei dir. ':''}Nur du siehst diese Rechnung mit deinem Kontostand.</p>`)}
+function kasseView(m){const v=VK();
+ if(!vkAny())return card('Virtuelle Kasse',`<p>Ihr habt kein gemeinsames Konto? Dann zahlt jede Person monatlich einen festen Beitrag in eine <b>virtuelle Kasse</b> – es fließt kein Geld, es bleibt auf euren Konten. Gemeinsame Ausgaben gehen von der Kasse ab, egal wer sie bezahlt. Die App zeigt, wer im Plus oder Minus ist und was jede Person für Gemeinsames auf dem eigenen Konto bereithalten muss.</p>`+vkForm())+abgleich();
+ const st=vkState(m),[y,mo]=m.split('-').map(Number),label=new Date(y,mo-1,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'}),tr=transfers();
+ let h=card('Virtuelle Kasse',`<div class="big"${st.K<0?' style="color:var(--coral)"':''}>${money(st.K)}</div><p class="mute" style="margin:2px 0 10px">Stand Ende ${esc(label)} · ${esc(label)}: + ${money(st.inM)} Beiträge, − ${money(st.outM)} Ausgaben</p>
+  ${Object.entries(st.per).filter(([k,x])=>x.c||x.p).map(([k,x])=>`<div class="row">${dot(k)}<div class="t"><b>${esc(nm(k))}</b><span>eingezahlt ${money(x.c)} · vorgelegt ${money(x.p)}</span></div><span class="amt"${x.s<0?' style="color:var(--coral)"':' style="color:var(--ok)"'}>${x.s>0?'+':''}${money(x.s)}</span></div>`).join('')}
+  <p class="mute">Plus: hat mehr für Gemeinsames bezahlt als eingezahlt. Minus: dieses Kassengeld liegt noch auf dem eigenen Konto.${st.K<0?' <b style="color:var(--coral);display:inline">Die Kasse ist im Minus – Beiträge erhöhen?</b>':''}</p>`,v?'':' <span class="pill">beendet</span>');
+ h+=card('Ausgleich',tr.length?tr.map(x=>`<div class="row">${dot(x.from)}<div class="t"><b>${esc(nm(x.from))} → ${esc(nm(x.to))}</b><span>${money(x.amt)}</span></div><button class="btn sm" data-settle="${esc(x.from)}:${esc(x.to)}:${x.amt}">Bezahlt</button></div>`).join('')+'<p class="mute">Erst überweisen, dann „Bezahlt“ tippen.</p>':'<p class="mute" style="margin:0">Kein Ausgleich nötig.</p>');
+ h+=abgleich();
+ const ex=S.expenses.filter(e=>vkIn(e)&&inMonth(e.date,m)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ h+=card('Aus der Kasse',ex.length?ex.map(expRow).join(''):empty('Keine gemeinsamen Ausgaben in diesem Monat.'),` <span class="mute">${money(st.outM)}</span>`);
+ h+=v?`<details class="card"><summary><b>Beiträge ändern</b></summary>${vkForm()}</details>`:card('Kasse wieder starten',vkForm());
+ return h}
 function transfers(){const n=nets(),cr=[],db=[];for(const[k,v]of Object.entries(n)){if(v>.009)cr.push([k,v]);else if(v<-.009)db.push([k,-v])}
  cr.sort((a,b)=>b[1]-a[1]);db.sort((a,b)=>b[1]-a[1]);const out=[];let i=0,j=0;
  while(i<db.length&&j<cr.length){const x=Math.min(db[i][1],cr[j][1]);if(x>=.01)out.push({from:db[i][0],to:cr[j][0],amt:Math.round(x*100)/100});db[i][1]-=x;cr[j][1]-=x;if(db[i][1]<.01)i++;if(cr[j][1]<.01)j++}return out}
-function balText(){if(!S.hh)return '';const t=transfers();if(!t.length)return 'Alle sind quitt.';if(t.length===1)return `${nm(t[0].from)} schuldet ${nm(t[0].to)} ${money(t[0].amt)}`;return t.length+' Ausgleichszahlungen offen'}
-const splitTxt=e=>e.paidBy==='konto'?'aus der gemeinsamen Kasse':e.split==='abs'?'importierte Aufteilung':e.split==='custom'?'eigene Aufteilung':memberById(e.split)?'gehört '+esc(nm(e.split)):'nach Schlüssel';
+function balText(){if(!S.hh)return '';const t=transfers();if(!t.length)return VK()?'Alle sind quitt · Kasse '+money(vkState().K):'Alle sind quitt.';if(t.length===1)return `${nm(t[0].from)} schuldet ${nm(t[0].to)} ${money(t[0].amt)}`;return t.length+' Ausgleichszahlungen offen'}
+const splitTxt=e=>vkIn(e)?'über die Kasse':e.paidBy==='konto'?'aus der gemeinsamen Kasse':e.split==='abs'?'importierte Aufteilung':e.split==='custom'?'eigene Aufteilung':memberById(e.split)?'gehört '+esc(nm(e.split)):'nach Schlüssel';
 const inMonth=(s,m)=>String(s||'').slice(0,7)===m;
 const curMonth=()=>ymd(new Date()).slice(0,7);
 const hhExp=()=>S.expenses.filter(e=>!e.settle&&!e.biz);
@@ -329,10 +381,11 @@ V.start=()=>{
 
 V.geld=()=>{
  const m=sub.month||curMonth(),[y,mo]=m.split('-').map(Number),label=new Date(y,mo-1,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'});
- const segs=[['aus','Ausgaben'],...(mod('shopping')?[['ein','Einkauf']]:[]),['bud','Töpfe'],['ana','Auswertung']];
+ const segs=[['aus','Ausgaben'],['kas','Kasse'],...(mod('shopping')?[['ein','Einkauf']]:[]),['bud','Töpfe'],['ana','Analyse']];
  const seg=`<div class="seg">${segs.map(([k,l])=>`<button data-gs="${k}" class="${sub.geld===k?'on':''}">${l}</button>`).join('')}</div>`;
  const nav=`<div class="mnav"><button data-mon="-1" aria-label="Vormonat">‹</button><b>${esc(label)}</b><button data-mon="1" aria-label="Nächster Monat">›</button></div>`;
  if(sub.geld==='ana')return seg+nav+analysis(m);
+ if(sub.geld==='kas')return seg+(vkAny()?nav:'')+kasseView(m);
  if(sub.geld==='ein'&&mod('shopping')){const op=S.shopping.filter(s=>!s.done).sort((a,b)=>(a._u||0)-(b._u||0)),dn=S.shopping.filter(s=>s.done);
   const it=s=>`<div class="row"><button class="chk-btn${s.done?' on':''}" data-shop="${esc(s.id)}" aria-label="${s.done?'Zurück auf die Liste':'In den Wagen'}"></button><div class="t"><b style="${s.done?'text-decoration:line-through;opacity:.6':''}">${esc(s.title)}</b><span>${esc(nm(s.by))}</span></div><button class="x" data-shopdel="${esc(s.id)}" aria-label="Entfernen">×</button></div>`;
   return seg+card('Einkaufsliste',`<form class="cmf" id="shopf" style="margin:0 0 6px"><input id="shopin" data-keep placeholder="z. B. Hafermilch, Windeln …" autocomplete="off" class="inl"><button class="btn">Dazu</button></form><p class="mute" style="margin:0 0 6px">Mehrere mit Komma trennen.${mod('meals')?' <a href="#essen">Aus dem Essensplan übernehmen</a>':''}</p>${op.length?op.map(it).join(''):empty('Nichts auf der Liste.')}`)
@@ -1142,6 +1195,12 @@ function ics(){
 
 /* ================= Klicks ================= */
 document.addEventListener('submit',e=>{if(e.target.id==='chatf'){e.preventDefault();sendChat();return}
+ if(e.target.id==='vkf'){e.preventDefault();const from=($('#vk_from').value||curMonth()).slice(0,7),rm={};let tot=0;for(const a of adults()){const x=Math.max(0,num($('#vk_'+a.id)?.value));rm[a.id]=Math.round(x*100)/100;tot+=x}
+  if(!tot){toast('Bitte Beiträge eintragen');return}
+  const ps=vkP().map(p=>({...p,rates:[...(p.rates||[])]})),last=ps[ps.length-1];
+  if(last&&(!last.end||vkEndM(last)>=from)){if(last.end){delete last.end;toast('Kasse läuft weiter')}else toast('Beiträge gespeichert');last.rates=last.rates.filter(r=>r.from!==from).concat({from:from<last.start?last.start:from,m:rm})}
+  else{ps.push({start:from,rates:[{from,m:rm}]});toast('Kasse gestartet')}
+  put('meta','household',{...S.hh,vk:{periods:ps}});return}
  if(e.target.id==='qexpf'){e.preventDefault();const t=$('#q_title').value.trim();if(!t){$('#q_title').focus();return}
   const r=recentExp().find(x=>x.title.toLowerCase()===t.toLowerCase())||(()=>{const u=S.rules.find(x=>x.key===mKey(t));return{title:t,cat:u?.cat||'',split:u?.split||'key',for:u?.for||'',veh:u?.veh||'',biz:u?.biz||''}})();quickExp(-1,{...r,title:t});return}
  if(e.target.id==='qshopf'){e.preventDefault();const i=$('#q_shop'),v=i.value.trim();if(!v)return;i.value='';for(const t of v.split(/\s*,\s*/).filter(Boolean))put('shopping',uid(),{title:t,by:me,done:false});toastA(v+' auf der Liste','',null,1800);i.focus();return}
@@ -1167,6 +1226,9 @@ document.addEventListener('click',async e=>{
  if('big' in d){const u=URLS[d.big];if(!u)return;const o=document.createElement('div');o.className='big-img';const im=document.createElement('img');im.src=u;im.alt='Foto';const b=document.createElement('button');b.className='x';b.textContent='×';b.setAttribute('aria-label','Schließen');o.append(im,b);o.onclick=()=>o.remove();document.body.append(o);return}
  if('rmph' in d){if(!formSpec&&view==='tiere'){const p=S.pets.find(x=>x.id===(sub.pet||S.pets[0]?.id));if(!p)return;const ph=[...(p.photos||[])];const[r]=ph.splice(+d.rmph,1);await put('pets',p.id,{...p,photos:ph});if(r)rmFile(r.id);return}formPhotos.splice(+d.rmph,1);$('#fph').innerHTML=phHTML(formPhotos,true);return}
  if('gs' in d){sub.geld=d.gs;render();return}
+ if('vksplit' in d){const tot=num($('#vk_tot')?.value);if(!tot){$('#vk_tot')?.focus();return}const w=weights();for(const a of adults()){const i=$('#vk_'+a.id);if(i)i.value=(Math.round(tot*(w[a.id]||0)*100)/100).toFixed(2)}return}
+ if('vkoff' in d){openSheet(`<h2>Kasse beenden?<button class="x" data-close aria-label="Schließen">×</button></h2><p>Ab morgen werden gemeinsame Ausgaben wieder nach Schlüssel verrechnet. Der bisherige Kassenstand bleibt in eurer Bilanz erhalten.</p><div class="acts"><button class="btn" data-vkoffok="1">Beenden</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
+ if('vkoffok' in d){closeSheet();const ps=vkP().map(p=>({...p})),l=ps[ps.length-1];if(l&&!l.end){const t=new Date();t.setDate(t.getDate()+1);l.end=ymd(t)}toast('Kasse beendet');await put('meta','household',{...S.hh,vk:{periods:ps}});return}
  if('gsl' in d){sub.geld=d.gsl;if(!$('#sheet').classList.contains('hide'))closeSheet();if(view==='geld')render();return}
  if('ps' in d){sub.pfl=d.ps;render();return}
  if('sub' in d){sub.pfl=d.sub;if(view==='pflichten')render();return}
