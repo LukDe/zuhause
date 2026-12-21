@@ -733,7 +733,15 @@ function header(){
  $('#hline').textContent=!S.hh||!KEY?'Verschlüsselt, privat, ohne App Store.':view==='start'?balText()+(gs.length?` · ${gs.length}× wäre jemand allein`:''):view==='geld'?balText():view==='kalender'?(deps().length?(gs.length?`${gs.length} Betreuungslücke(n) in 14 Tagen`:'In den nächsten 14 Tagen ist alles abgedeckt'):''):'';
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(SUBV.includes(view)&&a.dataset.v==='mehr')||(['kalender','pflichten'].includes(view)&&a.dataset.v==='planen')));
  $('nav').classList.toggle('hide',!(KEY&&S.hh&&me&&phase==='app'))}
-function render(){
+// Eingaben überleben Hintergrund-Aktualisierungen: Wurde nicht gerade getippt/geklickt, stellt render() getippte Werte wieder her.
+let lastAct=0,lastView='',obMark='';
+['click','submit','keydown'].forEach(ev=>document.addEventListener(ev,e=>{if(ev!=='keydown'||e.key==='Enter')lastAct=Date.now()},true));
+const inKey=e=>e.id||[...e.attributes].filter(a=>a.name.startsWith('data-')&&a.name!=='data-dirty').map(a=>a.name+'='+a.value).join('&')||e.name||'';
+function render(force){const m=$('#main'),bg=lastView===view+phase&&(force===true||Date.now()-lastAct>1500),snap=[];
+ if(bg&&m)for(const e of m.querySelectorAll('input,textarea,select')){if(e.type==='file'||e.id==='chatin')continue;const k=inKey(e);if(k)snap.push([k,e.type==='checkbox'||e.type==='radio'?e.checked:e.value,e.type==='checkbox'||e.type==='radio'])}
+ render0();lastView=view+phase;
+ if(snap.length){const by={};for(const e of m.querySelectorAll('input,textarea,select'))by[inKey(e)]=e;for(const[k,v,c]of snap){const e=by[k];if(!e)continue;if(c)e.checked=v;else if(e.value!==v)e.value=v}}}
+function render0(){
  // Formulare im Inhalt, in die gerade getippt wird, nicht durch Hintergrund-Sync ersetzen
  {const df=$('#main form[data-dirty]');if(df&&Date.now()-(+df.dataset.dirty||0)<180000){pending=true;return}}
  const m=$('#main'),ae=document.activeElement;let keep=null;
@@ -742,7 +750,8 @@ function render(){
  if(phase==='unlock'){if(!$('#ul_msg'))m.innerHTML=unlockHTML();return}
  if(phase==='lockset'){if(!$('#lk_msg')){m.innerHTML=lockHTML();prfAvail().then(ok=>{if(!ok){const b=$('#lk_prf');if(b)b.disabled=true;const n=$('#lk_prfno');if(n)n.textContent='Face ID / Fingerabdruck steht in diesem Browser nicht zur Verfügung.'}})}return}
  if(phase==='rekeyed'){m.innerHTML=rekeyedHTML();return}
- if(!KEY||!CFG){if($('#cnf')&&m.dataset.ob===OB.mode+OB.step)return;m.dataset.ob=OB.mode+OB.step;m.innerHTML=obHTML();return}
+ if(!KEY||!CFG){if($('#cnf')&&obMark===OB.mode+OB.step)return;obMark=OB.mode+OB.step;m.innerHTML=obHTML();return}
+ obMark='';
  if(!loaded&&!S.hh){m.innerHTML='<div class="card"><p class="mute">Entschlüssele eure Daten …</p></div>';return}
  if(!S.hh){m.innerHTML=setupHTML();return}
  if(!me||!memberById(me)){m.innerHTML=whoHTML();return}
@@ -755,7 +764,7 @@ const clearDirty=()=>document.querySelectorAll('#main form[data-dirty]').forEach
 document.addEventListener('input',e=>{const f=e.target.closest?.('#main form');if(f&&f.id!=='shopf')f.dataset.dirty=Date.now()},true);
 document.addEventListener('submit',e=>{delete e.target.dataset.dirty},true);
 document.addEventListener('click',e=>{if(!e.target.closest?.('form[data-dirty]'))clearDirty()},true);
-document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!$('#main').contains(document.activeElement))render()},0));
+document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!$('#main').contains(document.activeElement))render(true)},0));
 function route(){clearDirty();if(!$('#sheet').classList.contains('hide'))closeSheet();const ae=document.activeElement;if(ae&&$('#main').contains(ae)&&!ae.hasAttribute('data-keep'))ae.blur();pending=false;const h=location.hash.slice(1);view=V[h]?h:'start';render();scrollTo(0,0)}
 addEventListener('hashchange',route);
 
