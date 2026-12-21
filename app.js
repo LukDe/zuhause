@@ -644,10 +644,10 @@ function connectHTML(){return `<div class="card"><h2>Mit euren Daten verbinden</
  <p class="mute">Die Daten liegen verschlüsselt in eurem privaten GitHub-Repo. Die Anleitung steht in der README des App-Repos.</p>
  <form class="form" id="cnf">
  <label class="fld"><span>Daten-Repo (privat)</span><input id="cn_repo" value="${esc(new URLSearchParams(location.search).get('repo')||'')}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
- <label class="fld"><span>GitHub-Zugangsschlüssel (Fine-grained Token)</span><input id="cn_tok" type="password" autocomplete="off" placeholder="github_pat_…"></label>
- <label class="fld"><span>Haushalts-Passwort</span><input id="cn_pw" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
- <div class="acts hide" id="cn_gen" style="margin:0"><button type="button" class="btn ghost sm" data-genpw>Sicheres Passwort vorschlagen</button></div>
- <label class="fld${newMode?'':' hide'}" id="cn_pw2w"><span>Haushalts-Passwort wiederholen</span><input id="cn_pw2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+ <label class="fld"><span>GitHub-Zugangsschlüssel (Fine-grained Token)</span><input id="cn_tok" type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="github_pat_…"></label>
+ <label class="fld"><span>Haushalts-Passwort</span><input id="cn_pw" type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+ <div class="acts hide" id="cn_gen" style="margin:0"><button type="button" class="btn ghost sm" data-genpw>Sicheres Passwort vorschlagen</button> <button type="button" class="btn ghost sm" data-showpw>Anzeigen</button></div>
+ <label class="fld${newMode?'':' hide'}" id="cn_pw2w"><span>Haushalts-Passwort wiederholen</span><input id="cn_pw2" type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
  </form><div class="note${newMode?'':' hide'}" id="cn_newnote">Neuer Haushalt: Dieses Passwort verschlüsselt alles. Ohne Passwort sind die Daten verloren – bitte sicher aufschreiben (z. B. im Passwort-Manager).</div>
  <p id="cn_msg" style="color:var(--coral);font-weight:600"></p><div class="acts"><button class="btn" data-connect>Verbinden</button></div></div>`}
 const lsGet=k=>{try{return localStorage.getItem(k)||''}catch{return ''}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
@@ -674,11 +674,11 @@ async function connect(probe){
    CFG.saltSha=saltSha}
   else{if(!newMode){newMode=true;$('#cn_pw2w').classList.remove('hide');$('#cn_newnote').classList.remove('hide');$('#cn_gen').classList.remove('hide');return msg('Hier ist noch kein Haushalt. Passwort wiederholen, um einen neuen anzulegen.')}
    if(pass.length<14)return msg('Das Haushalts-Passwort braucht mindestens 14 Zeichen. Tipp: „Vorschlag erzeugen“.');
-   if(pass!==$('#cn_pw2').value)return msg('Die Passwörter stimmen nicht überein.');
+   if(pass!==$('#cn_pw2').value)return msg('Die Passwörter stimmen nicht überein. Tipp: „Anzeigen“ antippen und vergleichen.');
    msg('Lege Haushalt an …');const salt=crypto.getRandomValues(new Uint8Array(16));RAW=await argon(pass,salt,64);await useRaw(RAW);
    const r=await putFile('salt.json',te.encode(JSON.stringify({v:2,kdf:'argon2id',m:ARGON.m,t:ARGON.t,p:ARGON.p,cipher:'AES-256-GCM',salt:b64(salt),check:b64(await enc(te.encode('zuhause-ok'),'check'))},null,1)));CFG.saltSha=r.content.sha}
  }catch(e){KEY=MAC=null;RAW=null;CFG=null;return msg(e.message==='argon2'?'Verschlüsselungsmodul fehlt – Seite neu laden.':'Einrichtung fehlgeschlagen. Hat der Schlüssel Schreibrechte (Contents: Read and write)?')}
- newMode=false;GENPW=$('#cn_pw').type==='text'?pass:null;await saveCfg();phase='lockset';render()}
+ newMode=false;GENPW=!$('#cn_pw').classList.contains('secret')?pass:null;await saveCfg();phase='lockset';render()}
 function lockHTML(){return (GENPW?`<div class="card"><h2>Haushalts-Passwort notiert?</h2><p>Ohne dieses Passwort sind eure Daten nicht mehr lesbar. Jetzt in den Passwort-Manager übernehmen:</p><p><code style="font-size:17px;user-select:all">${esc(GENPW)}</code></p><button class="btn ghost sm" data-pwdone="1">Notiert</button></div>`:'')+`<div class="card"><h2>Dieses Gerät sperren</h2>
  <p>Wie soll die App auf diesem Handy geöffnet werden? Der Schlüssel zu euren Daten liegt dann nur verschlüsselt auf dem Gerät.</p>
  <div class="acts"><button class="btn" data-lock="prf" id="lk_prf">Face ID / Fingerabdruck</button></div>
@@ -898,10 +898,10 @@ function obHTML(){const q=obRepo();
  ${isNew?'<p>Das Haushalts-Passwort verschlüsselt alles. <b>Ohne Passwort sind die Daten verloren</b> – bitte im Passwort-Manager speichern und den anderen persönlich geben.</p>':OB.mode==='join'?'<p>Die Person, die dich eingeladen hat, gibt dir <b>Zugangsschlüssel</b> und <b>Haushalts-Passwort</b> – am besten persönlich oder über einen Passwort-Manager, nicht per Messenger.</p>':'<p>Gib dieselben Daten ein wie beim ersten Mal. Deinen privaten Bereich öffnest du danach unter Mehr → Haushalt mit deinem eigenen Passwort.</p>'}
  <form class="form" id="cnf">
  <label class="fld"><span>Daten-Repo (privat)</span><input id="cn_repo" value="${esc(q||OB.repo||lsGet('zz_repo')||'')}" placeholder="name/zuhause-daten" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
- <label class="fld"><span>GitHub-Zugangsschlüssel</span><input id="cn_tok" type="password" autocomplete="off" placeholder="github_pat_…"></label>
- <label class="fld"><span>Haushalts-Passwort</span><input id="cn_pw" type="password" autocomplete="${isNew?'new-password':'current-password'}" autocapitalize="off" spellcheck="false"></label>
- <div class="acts${newMode||isNew?'':' hide'}" id="cn_gen" style="margin:0"><button type="button" class="btn ghost sm" data-genpw>Sicheres Passwort vorschlagen</button></div>
- <label class="fld${newMode||isNew?'':' hide'}" id="cn_pw2w"><span>Haushalts-Passwort wiederholen</span><input id="cn_pw2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+ <label class="fld"><span>GitHub-Zugangsschlüssel</span><input id="cn_tok" type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="github_pat_…"></label>
+ <label class="fld"><span>Haushalts-Passwort</span><input id="cn_pw" type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+ <div class="acts${newMode||isNew?'':' hide'}" id="cn_gen" style="margin:0"><button type="button" class="btn ghost sm" data-genpw>Sicheres Passwort vorschlagen</button> <button type="button" class="btn ghost sm" data-showpw>Anzeigen</button></div>
+ <label class="fld${newMode||isNew?'':' hide'}" id="cn_pw2w"><span>Haushalts-Passwort wiederholen</span><input id="cn_pw2" type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
  </form><div class="note hide" id="cn_newnote">Hier ist noch kein Haushalt – mit dem wiederholten Passwort wird er neu angelegt.</div>
  <p id="cn_msg" style="color:var(--coral);font-weight:600"></p><div class="acts">${isNew?back:'<button class="btn ghost sm" data-obreset>‹ Zurück</button>'}<button class="btn" data-connect>Verbinden</button></div></div>`}
 V.willkommen=()=>{const link=location.origin+location.pathname+'?repo='+encodeURIComponent(CFG?.repo||'');
@@ -1300,6 +1300,7 @@ function ics(){
 
 /* ================= Klicks ================= */
 document.addEventListener('submit',e=>{if(e.target.id==='chatf'){e.preventDefault();sendChat();return}
+ if(e.target.id==='cnf'){e.preventDefault();$('[data-connect]')?.click();return}
  if(e.target.id==='vpf'){e.preventDefault();if(!PKEY){toast('Erst den privaten Bereich öffnen');return}const P=vsProfile()||{kind:'profil'},o={...P};
   for(const k of['netto','geburtsjahr','rentenalter','ziel','notmonate','rendite','abzug','leben','extra']){const v=$('#vp_'+k)?.value;o[k]=v===''||v==null?'':num(v)}
   if(!o.netto){toast('Bitte dein Nettoeinkommen eintragen');return}toast('Gespeichert – nur für dich');put('priv:vorsorge','profil-'+me,o);return}
@@ -1419,7 +1420,8 @@ document.addEventListener('click',async e=>{
  if('unlock' in d){t.disabled=true;try{await doUnlock(d.unlock)}finally{t.disabled=false}return}
  if('reset' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await idb.clear();location.reload();return}
  if('pwdone' in d){GENPW=null;t.closest('.card')?.remove();return}
- if('genpw' in d){const p=genPass();$('#cn_pw').value=p;$('#cn_pw2').value=p;$('#cn_pw').type='text';$('#cn_msg').textContent='Bitte dieses Passwort jetzt sicher notieren (z. B. Passwort-Manager) und den anderen persönlich geben.';return}
+ if('showpw' in d){for(const id of['cn_pw','cn_pw2'])$('#'+id)?.classList.toggle('secret');return}
+ if('genpw' in d){const p=genPass();$('#cn_pw').value=p;$('#cn_pw2').value=p;$('#cn_pw').classList.remove('secret');$('#cn_pw2').classList.remove('secret');$('#cn_msg').textContent='Bitte dieses Passwort jetzt sicher notieren (z. B. Passwort-Manager) und den anderen persönlich geben.';return}
  if('rekey' in d){t.disabled=true;try{await rekey()}finally{t.disabled=false}return}
  if('newtok' in d){const v=$('#nt_tok').value.trim(),old=CFG.token;if(!/^github_pat_/.test(v)){toast('Bitte einen Fine-grained-Schlüssel (github_pat_…) einfügen.');return}CFG.token=v;try{await gh('');await idb.set('tok',await enc(te.encode(v),'token'));$('#nt_tok').value='';toast('Neuer Zugangsschlüssel gespeichert');sync()}catch{CFG.token=old;toast('Dieser Schlüssel funktioniert nicht mit dem Repo.')}return}
 });
