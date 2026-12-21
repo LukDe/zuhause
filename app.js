@@ -1150,7 +1150,10 @@ function detectImport(name,text){const low=name.toLowerCase();
  if(/^\s*\{/.test(text)){try{const j=JSON.parse(text);if(j.type==='zuhause-paket')return{kind:'paket',data:j};if(j.type==='zuhause-verschluesselt')return{kind:'enc',data:j}}catch{}}
  if(/<Document[\s>][\s\S]*camt\.05[234]/i.test(text)||/<BkToCstmrStmt>/.test(text)){const tx=camtParse(text);return{kind:'bank',fmt:'CAMT',tx,acct:tx.acct,bal:tx.bal}}
  const rows=csvParse(text);if(!rows.length)return null;const H=rows[0].map(h=>h.toLowerCase());
- if(H[0]==='date'&&H.includes('description')&&H.includes('cost')&&H.includes('currency'))return{kind:'splitwise',rows,persons:rows[0].slice(5)};
+ // Splitwise: Kopfzeile in jeder App-Sprache, auch wenn Titelzeilen davor stehen
+ {const isCur=h=>/^(currency|währung|waehrung|moneda|valuta|devise|moeda)$/.test(h),isCost=h=>/^(cost|kosten|betrag|preis|importe|costo|coût|cout|custo)$/.test(h),isDate=h=>/^(date|datum|fecha|data)$/.test(h);
+  const hi=rows.slice(0,10).findIndex(r=>{const l=r.map(x=>x.trim().toLowerCase());return isDate(l[0])&&l.some(isCost)&&l.some(isCur)});
+  if(hi>-1){const l=rows[hi].map(x=>x.trim().toLowerCase()),ci=l.findIndex(isCur),R=rows.slice(hi);R[0]=R[0].map(x=>x.trim());return{kind:'splitwise',rows:R,persons:R[0].slice(ci+1).filter(Boolean)}}}
  if(H.includes('envelope')&&H.includes('amount')&&H.includes('name'))return{kind:'goodbudget',rows};
  const tx=bankCsv(rows);return tx&&tx.length?{kind:'bank',fmt:'CSV',tx,acct:tx.acct,bal:tx.bal}:null}
 function bankCsv(rows){let hi=rows.findIndex(r=>{const l=r.map(x=>x.toLowerCase());return l.some(x=>/buchung|datum|date|valuta/.test(x))&&l.some(x=>/betrag|umsatz|amount|soll|haben/.test(x))});if(hi<0)return null;
@@ -1224,7 +1227,7 @@ V.import=()=>{const intro=card('Daten importieren',`<p>Alles wird <b>nur auf die
   +`<div class="card">${S2.map((s,i)=>{const t=T[i];return `<div class="irow${s.use?' on':''}" data-ii="${i}"><label class="ihead"><input type="checkbox" data-iuse${s.use?' checked':''}><span class="t"><b>${esc(s.title)}</b><span class="mute">${esc(fd(t.date))}${t.memo?' · '+esc(t.memo.slice(0,70)):''}</span></span><b class="amt"${t.amount>0?' style="color:var(--ok)"':''}>${money(t.amount)}</b></label>
    ${t.amount<0&&s.kind!=='settle'?`<div class="iopts"><input class="inl" data-if="title" value="${esc(s.title)}">${selO([['','Kein Topf'],...S.budgets.map(b=>[b.id,b.name])],s.cat,'data-if="cat"')}${selO([['key','Gemeinsam (Schlüssel)'],...adults().map(a=>[a.id,'Nur '+a.name])],s.split,'data-if="split"')}${mod('biz')&&S.biz.length?selO([['','Haushalt'],...S.biz.map(b=>[b.id,b.title])],s.biz,'data-if="biz"'):''}${s.why?`<span class="pill">${esc(s.why)}</span>`:''}</div>`:s.why?`<div class="iopts"><span class="pill">${esc(s.why)}</span></div>`:''}</div>`}).join('')}</div>
    <div class="card sticky-imp" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px"><b>${useN} Umsätze · ${money(sum)}</b><button class="btn" data-impgo>Übernehmen</button></div>`}
- if(IMP.kind==='splitwise'){const R=IMP.rows.slice(1).filter(r=>dateAny(r[0])),bal=IMP.rows.find(r=>/total balance/i.test(r[1]||''));
+ if(IMP.kind==='splitwise'){const R=IMP.rows.slice(1).filter(r=>dateAny(r[0])),bal=IMP.rows.find(r=>!dateAny(r[0])&&/total balance|gesamtsaldo|gesamtbilanz|saldo gesamt|gesamt/i.test(r[1]||''));
   return back+card('Splitwise',`<p>${R.length} Einträge gefunden. Wer ist wer?</p>${IMP.persons.map(p=>`<div class="pctrow"><span>${esc(p)}</span>${selO([['','– ignorieren'],...A()],IMP.map[p],`data-impmap="${esc(p)}"`)}</div>`).join('')}
    ${bal?`<p class="mute">Saldo laut Splitwise: ${IMP.persons.map((p,i)=>esc(p)+' '+money(numDE(bal[5+i]))).join(', ')}</p>`:''}
    <label class="chk"><input type="checkbox" id="imp_hist" checked> Alle Ausgaben übernehmen (für Auswertungen). Ohne Haken wird nur der offene Saldo übernommen.</label>
@@ -1257,11 +1260,11 @@ async function impGo(){const k=IMP.kind,src=IMP.file;let n=0;const ch=new Set();
    if(IMP.bal&&(!a?.asOf||!IMP.bal.date||IMP.bal.date>=a.asOf)){nv.balance=Math.round(IMP.bal.amount*100)/100;nv.asOf=IMP.bal.date||ymd(new Date());nv.hist=[...(a?.hist||[]),{d:nv.asOf,b:nv.balance}].slice(-24)}
    DATA[col]={...(DATA[col]||{}),[id]:{...nv,_u:Date.now(),_by:me}};ch.add(col)}}
  if(k==='splitwise'){const P=IMP.persons,hist=$('#imp_hist')?.checked;const rows=IMP.rows.slice(1).filter(r=>dateAny(r[0])&&(!r[4]||/^eur$/i.test(r[4])));
-  if(!hist){const bal=IMP.rows.find(r=>/total balance/i.test(r[1]||''))||(()=>{const t=P.map(()=>0);for(const r of rows)P.forEach((p,i)=>t[i]+=numDE(r[5+i])||0);return[0,0,0,0,0,...t]})();
+  if(!hist){const bal=IMP.rows.find(r=>!dateAny(r[0])&&/total balance|gesamtsaldo|gesamtbilanz|saldo gesamt|gesamt/i.test(r[1]||''))||(()=>{const t=P.map(()=>0);for(const r of rows)P.forEach((p,i)=>t[i]+=numDE(r[5+i])||0);return[0,0,0,0,0,...t]})();
    const net={};P.forEach((p,i)=>{const m=IMP.map[p];if(m)net[m]=(net[m]||0)+(numDE(bal[5+i])||0)});const pos=Object.entries(net).filter(([,v])=>v>.009),neg=Object.entries(net).filter(([,v])=>v<-.009);
    for(const[c,v]of pos)for(const[d,w]of neg){const x=Math.min(v,-w);if(x<.01)continue;n+=bulk('expenses',[['imp-sw-bal-'+fnv(c+d+x+src),{title:'Saldo aus Splitwise',amount:Math.round(x*100)/100,date:ymd(new Date()),paidBy:c,split:'abs',shares:{[d]:Math.round(x*100)/100},imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}ch.add('expenses')}
   else for(const r of rows){const cost=numDE(r[3]);if(!(cost>0))continue;const nets={};P.forEach((p,i)=>{const m=IMP.map[p];if(m)nets[m]=(nets[m]||0)+(numDE(r[5+i])||0)});const ids=Object.keys(nets);if(!ids.length)continue;
-   const payer=ids.sort((a,b)=>nets[b]-nets[a])[0],pay=/payment/i.test(r[2]||''),id='imp-sw-'+fnv(r.join('|'));
+   const payer=ids.sort((a,b)=>nets[b]-nets[a])[0],pay=/(payment|zahlung|pago|paiement|pagamento)/i.test(r[2]||''),id='imp-sw-'+fnv(r.join('|'));
    if(pay){const to=ids.sort((a,b)=>nets[a]-nets[b])[0];n+=bulk('expenses',[[id,{title:'Ausgleich (Splitwise)',settle:true,amount:cost,paidBy:payer,split:to,date:dateAny(r[0]),imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}
    else{const sh={};for(const m of ids)if(m!==payer)sh[m]=Math.round(-nets[m]*100)/100;sh[payer]=Math.round((cost-nets[payer])*100)/100;const cat=S.budgets.find(b=>b.name.toLowerCase()===String(r[2]).toLowerCase())?.id||'';
     n+=bulk('expenses',[[id,{title:r[1]||'Ausgabe',amount:cost,date:dateAny(r[0]),paidBy:payer,split:'abs',shares:sh,cat,note:r[2]?'Kategorie: '+r[2]:'',imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}}
