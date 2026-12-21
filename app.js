@@ -76,7 +76,7 @@ const putFile=(path,bytes,msg,sha)=>gh('/contents/'+path,{method:'PUT',body:JSON
 
 /* ================= Daten & Sync ================= */
 const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge','shophist','pincome'];
-const PCOLS=['loans','accounts','vorsorge','budgets','expenses','pincome','biz'];            // dürfen privat sein (eigener Schlüssel)
+const PCOLS=['loans','accounts','vorsorge','budgets','expenses','pincome','biz','rules'];            // dürfen privat sein (eigener Schlüssel)
 const ALL=['meta',...COLS];
 const S={hh:null};COLS.forEach(c=>S[c]=[]);
 let DATA={},SHA={},FILES={},syncing=null,lastSync=0,syncErr='',me=null,loaded=false;
@@ -153,7 +153,7 @@ async function privOpen(pass,create){const msg=t=>{const e=$('#pv_msg');if(e)e.t
    msg('Lege an …');const salt=crypto.getRandomValues(new Uint8Array(16)),raw=await argon(pass,salt,64);await usePraw(raw);PRAW=raw;
    const r=await putFile(path,te.encode(JSON.stringify({v:1,kdf:'argon2id',salt:b64(salt),check:b64(await enc(te.encode('ok'),'pcheck',PKEY))})),'');FILES[path]=r.content.sha}
   if($('#pv_keep')?.checked)await idb.set('praw',await enc(PRAW,'praw'));
-  await sync();toast('Privater Bereich offen');render();setTimeout(autoSort,300)}catch(e){msg('Das hat nicht geklappt.')}}
+  await sync();toast('Privater Bereich offen');render();setTimeout(()=>{autoSort();rulesToPriv()},300)}catch(e){msg('Das hat nicht geklappt.')}}
 async function privClose(){PKEY=PMAC=null;PRAW&&PRAW.fill(0);PRAW=null;for(const c of PCOLS)delete DATA['priv:'+c];await idb.set('praw',null);rebuild()}
 
 /* ================= Arbeitskalender (vom GitHub-Job, mit öffentlichem Schlüssel verschlüsselt) ================= */
@@ -430,7 +430,7 @@ V.geld=()=>{
  const fix=S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0),inc=S.income.filter(i=>inMonth(i.date,m)&&!i.biz),depo=k=>inc.filter(i=>i.from===k).reduce((s,i)=>s+num(i.amount),0);
  const end=m+'-31',kb=S.income.filter(i=>!i.biz&&String(i.date||'')<=end).reduce((s,i)=>s+num(i.amount),0)-S.expenses.filter(e=>e.paidBy==='konto'&&String(e.date||'')<=end).reduce((s,e)=>s+num(e.amount),0);
  const rows=S.budgets.filter(b=>!b._priv).map(bu=>{const p=potState(bu,m),pc=p.avail>0?Math.min(100,p.spent/p.avail*100):(p.spent?100:0);
-  return `<div class="tile" data-open="budgets:${esc(bu.id)}"><b>${bu._priv?'🔒 ':''}${esc(bu.name)}${bu.roll?' <span class="pill">spart an</span>':''}${PERL[bu.per]?` <span class="pill">${money(bu.monthly)}/${PERL[bu.per]}</span>`:''}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)} · ${p.left<0?'<b style="color:var(--coral);display:inline">'+money(-p.left)+' drüber</b>':'noch '+money(p.left)}</span></div>`}).join('');
+  return `<div class="tile" data-pmon="${m}" data-open="budgets:${esc(bu.id)}"><b>${bu._priv?'🔒 ':''}${esc(bu.name)}${bu.roll?' <span class="pill">spart an</span>':''}${PERL[bu.per]?` <span class="pill">${money(bu.monthly)}/${PERL[bu.per]}</span>`:''}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)} · ${p.left<0?'<b style="color:var(--coral);display:inline">'+money(-p.left)+' drüber</b>':'noch '+money(p.left)}</span></div>`}).join('');
  const none=hhExp().filter(e=>!e._priv&&inMonth(e.date,m)).reduce((s,e)=>s+catAmt(e,'')+catParts(e).filter(([c])=>c&&!S.budgets.some(b=>b.id===c)).reduce((x,[,v])=>x+v,0),0),plan=S.budgets.filter(b=>!b._priv).reduce((s,b)=>s+potMonthly(b),0);
  const lsm=lastMonthOf(hhExp().filter(e=>!e._priv)),anyM=hhExp().some(e=>!e._priv&&inMonth(e.date,m));
  return seg+nav+(!anyM&&lsm&&lsm!==m?`<div class="note">In ${esc(label)} noch keine Ausgaben. Die letzten sind aus <b>${esc(monLbl(lsm))}</b>. <button class="btn sm" data-pmgo="${lsm}">Dorthin</button></div>`:'')+card('Töpfe',(rows?'<div class="grid2">'+rows+'</div>':`<p>Noch keine Töpfe. Leg mit einem Tipp passende Töpfe für euren Haushalt an – Beträge sind Startwerte und jederzeit änderbar.</p><div class="acts"><button class="btn" data-potsug="1">Passende Töpfe anlegen</button></div>`)+(none?`<p class="mute">Ohne Topf: ${money(none)} <button class="btn ghost sm" data-potauto="1">Automatisch zuordnen</button></p>`:''),rows?' <button class="btn ghost sm" data-potsug="1">Vorschläge</button> <button class="btn ghost sm" data-new="budgets">+ Neu</button>':'')
@@ -659,7 +659,7 @@ function privView(inGeld){const isAd=memberById(me)&&memberById(me).kind!=='chil
   :`<p>Lege dein Konto an – am einfachsten über einen Kontoauszug: Mehr → Daten importieren → „Neues Konto“, Häkchen „🔒 Privates Konto“.</p><div class="acts"><a class="btn" href="#import">Kontoauszug importieren</a><button class="btn ghost" data-new="accounts" data-pre-priv="1">Von Hand anlegen</button></div>`);
  if(isAd)h+=abgleich();
  const pp=S.budgets.filter(b=>b._priv);
- h+=card('Private Töpfe',(pp.length?'<div class="grid2">'+pp.map(bu=>{const p=potState(bu,m),pc=p.avail>0?Math.min(100,p.spent/p.avail*100):(p.spent?100:0);return `<div class="tile" data-open="budgets:${esc(bu.id)}"><b>🔒 ${esc(bu.name)}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)}</span></div>`}).join('')+'</div>':`<p>Noch keine privaten Töpfe. Wähl aus einer Liste aus – z. B. Kleidung, Hobby, Handy, Ausgehen, Sparen.</p><div class="acts"><button class="btn" data-potsug="priv">Private Töpfe auswählen</button></div>`)+(pp.length&&S.expenses.some(e=>e._priv&&!S.budgets.some(b=>b._priv&&b.id===e.cat))?`<div class="acts"><button class="btn" data-privsort="1">Private Ausgaben einsortieren</button></div>`:''),' <button class="btn ghost sm" data-potsug="priv">Auswahl</button> <button class="btn ghost sm" data-new="budgets" data-pre-priv="1">+ Eigener</button>');
+ h+=card('Private Töpfe',(pp.length?'<div class="grid2">'+pp.map(bu=>{const p=potState(bu,m),pc=p.avail>0?Math.min(100,p.spent/p.avail*100):(p.spent?100:0);return `<div class="tile" data-pmon="${m}" data-open="budgets:${esc(bu.id)}"><b>🔒 ${esc(bu.name)}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)}</span></div>`}).join('')+'</div>':`<p>Noch keine privaten Töpfe. Wähl aus einer Liste aus – z. B. Kleidung, Hobby, Handy, Ausgehen, Sparen.</p><div class="acts"><button class="btn" data-potsug="priv">Private Töpfe auswählen</button></div>`)+(pp.length&&S.expenses.some(e=>e._priv&&!S.budgets.some(b=>b._priv&&b.id===e.cat))?`<div class="acts"><button class="btn" data-privsort="1">Private Ausgaben einsortieren</button></div>`:''),' <button class="btn ghost sm" data-potsug="priv">Auswahl</button> <button class="btn ghost sm" data-new="budgets" data-pre-priv="1">+ Eigener</button>');
  const byCat={};for(const e of pe)for(const[c,v]of catParts(e)){const k=S.budgets.find(b=>b.id===c)?.name||'Ohne Topf';byCat[k]=(byCat[k]||0)+v}
  h+=card('Private Ausgaben',(pe.length?`<p class="mute" style="margin-top:0">${Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+' '+money(v)).join(' · ')}</p>`+pe.slice(0,40).map(expRow).join(''):empty('Noch keine privaten Ausgaben in diesem Monat.'))+(pin.length?'<h3>Eingänge</h3>'+pin.map(i=>`<div class="row"><span class="dot" style="background:var(--ok)"></span><div class="t"><b>${esc(i.title)}</b><span>${esc(fd(i.date))}</span></div><span class="amt" style="color:var(--ok)">+${money(i.amount)}</span></div>`).join(''):''),` <span class="mute">${money(peS)}</span> <button class="btn ghost sm" data-new="expenses" data-pre-priv="1">+ Ausgabe</button>`);
  h+=card('Mehr für mich',`${mod('loans')?`<div class="row" data-go="kredite"><span class="dot" style="opacity:0"></span><div class="t"><b>Kredite</b><span>${loans.length} · ${money(rates)} im Monat</span></div>›</div>`:''}${mod('vorsorge')?`<div class="row" data-go="vorsorge"><span class="dot" style="opacity:0"></span><div class="t"><b>Vorsorge-Check</b><span>Alter, Notgroschen, Krankheit</span></div>›</div>`:''}`);
@@ -1016,7 +1016,7 @@ function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F
  if(col==='expenses'){add('Betrag',money(it.amount));add('Datum',fd(it.date));if(it.acc){const ac=S.accounts.find(x=>x.id===it.acc);if(ac)add('Konto',(ac._priv?'🔒 ':'')+ac.title)}add(it.settle?'Von':'Bezahlt von',nm(it.paidBy));if(it.settle)add('An',nm(it.split));else if(it.paidBy!=='konto'){const sm=shareMap(it);add('Aufteilung',Object.entries(sm).map(([k,v])=>nm(k)+' '+Math.round(v*100)+' %').join(', '));add('Topf',it.cats?catParts(it).map(([c,v])=>(S.budgets.find(b=>b.id===c)?.name||'Ohne Topf')+' '+money(v)).join(' · '):S.budgets.find(b=>b.id===it.cat)?.name)}add('Für',nm(it.for));add('Fahrzeug',S.vehicles.find(v=>v.id===it.veh)?.title);add('Geschäft',bz(it.biz));if(it.vat)add('MwSt (erkannt)',Object.entries(it.vat).map(([p,a])=>p+' %: '+money(a)).join(', '));if(it.reimb)add('Auslage',it.reimbDone?'erstattet':'noch offen')}
  if(col==='income'){add('Betrag',money(it.amount));add('Datum',fd(it.date));add('Von',nm(it.from));add('Topf',S.budgets.find(b=>b.id===it.cat)?.name);add('Geschäft',bz(it.biz))}
  if(col==='recurring'){add('Art',it.kind==='in'?'Einzahlung':'Ausgabe');add('Betrag',money(it.amount));add('Rhythmus',(IV[it.every]||'monatlich')+' am '+(+it.day||1)+'.');add('Ab',fd(it.start));add(it.kind==='in'?'Von':'Bezahlt von',nm(it.kind==='in'?it.from:it.paidBy));add('Status',it.paused?'pausiert':'aktiv');add('Schon gebucht',S[it.kind==='in'?'income':'expenses'].filter(x=>x.rec===it.id).length+'×')}
- if(col==='budgets'){const p=potState(it,curMonth());add('Pro Monat',money(it.monthly));add('Übertrag',it.roll?'Rest wandert mit':'jeden Monat neu');add('Diesen Monat ausgegeben',money(p.spent));add('Verfügbar',money(p.left))}
+ if(col==='budgets'){const pm=POTM||curMonth(),p=potState(it,pm),lbl=monLbl(pm);add('Pro Monat',money(it.monthly));add('Übertrag',it.roll?'Rest wandert mit':'jeden Monat neu');add('Ausgegeben '+lbl,money(p.spent));add('Verfügbar',money(p.left))}
  if(col==='events'){const s=evStart(it),e=evEnd(it);add('Beginn',fdl(s)+(it.allday?'':', '+ft(s)));add('Ende',it.allday?fdl(new Date(e.getTime()-1)):fdl(e)+', '+ft(e));add('Nicht zuhause',(it.away||[]).map(nm).join(', ')||'niemand');for(const[k,v]of Object.entries(it.care||{}))if(v)add(nm(k),'bei '+(v==='sitter'?(it.sitter||'Betreuung'):nm(v)));add('Geschäft',bz(it.biz))}
  if(col==='chores'){add('Zuständig',nm(chWho(it))+(it.who==='wechsel'?' (abwechselnd)':''));add('Fällig',it.closed?'erledigt':fd(it.due));add('Wiederholung',EVERY[it.every]||'einmalig');if(it.last)add('Zuletzt',fd(it.last)+' von '+nm(it.lastBy));add('Erledigt',Object.entries(it.doneN||{}).map(([k,v])=>nm(k)+' '+v+'×').join(', '))}
  if(col==='goals'){if(it.kind==='geld'){add('Gespart',money(it.saved)+' von '+money(it.target));const c=it.contrib||{},tot=Object.values(c).reduce((s,v)=>s+num(v),0);add('Beiträge',adults().map(a=>a.name+' '+money(c[a.id]||0)).join(', '));if(tot>0){const w=weights(),lag=adults().map(a=>[a,tot*w[a.id]-num(c[a.id])]).filter(([,d])=>d>=1).sort((x,y)=>y[1]-x[1])[0];add('Nach Schlüssel',lag?lag[0].name+' dürfte '+money(lag[1])+' nachlegen':'ausgeglichen')}}else add('Fortschritt',(num(it.pct)||0)+' %');add('Bis',fd(it.deadline))}
@@ -1035,13 +1035,21 @@ function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F
 function cmHTML(id){const cs=S.comments.filter(c=>c.on===id).sort((a,b)=>(a.ts||0)-(b.ts||0));
  return cs.length?cs.map(c=>`<div class="cm"><b style="color:${colorOf(c.by)}">${esc(nm(c.by))}</b> <span class="mute">${esc(new Date(c.ts||0).toLocaleString('de-DE',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</span>${c.text?`<p>${esc(c.text)}</p>`:''}${c.photos?.length?`<div class="ph">${phHTML(c.photos)}</div>`:''}${c.by===me?`<button class="btn ghost sm" data-delcm="${esc(c.id)}">Löschen</button>`:''}</div>`).join(''):'<p class="mute">Noch keine Kommentare.</p>'}
 const NOCM=['budgets','income','recurring','pets'];
+let POTM=null;
+// Zahlungen eines Topfs im Monat – Topf und Konto direkt ändern
+function potPays(bu){const m=POTM||curMonth(),L=S.expenses.filter(e=>!e.settle&&!e.biz&&inMonth(e.date,m)&&catAmt(e,bu.id)>0).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ if(!L.length)return `<h3 style="margin-top:18px">Zahlungen ${esc(monLbl(m))}</h3><p class="mute">Keine Zahlungen in diesem Monat.</p>`;
+ const accs=S.accounts.filter(a=>!a._del);
+ return `<h3 style="margin-top:18px">Zahlungen ${esc(monLbl(m))} (${L.length})</h3><p class="mute" style="margin-top:-4px">Topf oder Konto ändern – gleiche Händler landen künftig im neuen Topf.</p>`+L.map(e=>{const pv=!!e._priv,pots=S.budgets.filter(b=>!!b._priv===pv),multi=e.cats&&Object.keys(e.cats).length>1;
+  return `<div class="prow"><div class="row" style="border:0;padding-bottom:4px"><div class="t"><b>${esc(e.title)}</b><span>${esc(fd(e.date))}${multi?' · aufgeteilt':''}</span></div><span class="amt">${money(catAmt(e,bu.id))}</span></div>
+  <div class="iopts">${selO(pots.map(b=>[b.id,(b._priv?'🔒 ':'')+b.name]),bu.id,`data-pmv="${esc(e.id)}"`)}${accs.length?selO([['','Kein Konto'],...accs.filter(a=>pv||!a._priv).map(a=>[a.id,(a._priv?'🔒 ':'')+a.title])],e.acc||'',`data-pacc="${esc(e.id)}"`):''}</div></div>`}).join('')}
 function openDetail(col,id){
  const it=S[col].find(x=>x.id===id);if(!it)return;
  const title=col==='budgets'?it.name:col==='pets'?it.name:col==='expenses'&&it.settle?'Ausgleich':col==='petLog'?(PLT[it.type]||['','Eintrag']).join(' '):it.title;
  const inp=(id2,ph,btn,lab)=>`<span style="display:flex;gap:8px;width:100%"><input id="${id2}" inputmode="decimal" placeholder="${ph}" class="inl" style="flex:1"><button class="btn" ${btn}>${lab}</button></span>`;
  const extra=col==='chores'&&!it.closed?`<button class="btn" data-done="${esc(id)}">✓ Erledigt</button>`:col==='goals'&&it.kind==='geld'&&!it.done?inp('payin','Betrag in €','data-payin','Einzahlen'):col==='accounts'?inp('balin','Neuer Kontostand in €','data-balin','Aktualisieren'):col==='loans'?inp('restin','Aktuelle Restschuld in €','data-restin','Aktualisieren'):'';
  openSheet(`<h2>${it._priv?'🔒 ':''}${esc(title)}<button class="x" data-close aria-label="Schließen">×</button></h2>${facts(col,it)}
- ${it.note?`<p style="white-space:pre-wrap">${esc(it.note)}</p>`:''}${(it.photos||[]).length?`<div class="ph">${phHTML(it.photos)}</div>`:''}
+ ${col==='budgets'?potPays(it):''}${it.note?`<p style="white-space:pre-wrap">${esc(it.note)}</p>`:''}${(it.photos||[]).length?`<div class="ph">${phHTML(it.photos)}</div>`:''}
  ${it.work?'<p class="mute">Kommt automatisch aus dem Arbeitskalender und lässt sich hier nicht ändern.</p>':`<div class="acts">${extra}${col==='goals'&&!it.done?'<button class="btn ghost" data-goaldone>Als erreicht markieren</button>':''}${col==='pets'?`<a class="btn ghost" href="#tiere" data-pt="${esc(id)}">Steckbrief</a>`:''}${!it._priv&&REFC[col]?`<button class="btn ghost" data-mention="${esc(col)}:${esc(id)}">💬 Im Chat</button>`:''}<button class="btn ghost" data-edit>Bearbeiten</button><button class="btn del" data-del>Löschen</button></div>`}
  <div id="delc"></div>
  ${!NOCM.includes(col)&&!it.work&&!it._priv?`<h3 style="margin-top:20px">Kommentare</h3><div id="cms">${cmHTML(id)}</div>
@@ -1311,8 +1319,13 @@ async function scanIntoForm(file){const set=(k,v)=>{const e=document.getElementB
   formExtra={merchantKey:mKey(r.merchant),vat:Object.keys(r.vat).length?r.vat:null,items:r.items,ocr:true};toast(r.total!=null?'Erkannt: '+money(r.total)+' – bitte prüfen':'Betrag nicht erkannt')}
  catch{toast('Belegerkennung hier nicht verfügbar.')}
  say('📷 Bon auslesen ');const ph=await up;if(ph&&formSpec){formPhotos.push(ph);const b=$('#fph');if(b)b.innerHTML=phHTML(formPhotos,true)}}
-async function learnRule(e){if(!e||!formExtra?.merchantKey)return;const key=formExtra.merchantKey,ex=S.rules.find(x=>x.key===key),r={key,cat:e.cat||'',for:e.for||'',veh:e.veh||'',biz:e.biz||'',split:e.split||'key'};
- if(ex&&['cat','for','veh','biz','split'].every(k=>(ex[k]||'')===(r[k]||'')))return;await put('rules',ex?.id||uid(),r)}
+async function learnRule(e,pv){if(!e||!formExtra?.merchantKey)return;pv=(pv??(e._priv||potPriv(e.cat)))&&!!PKEY;const key=formExtra.merchantKey,ex=S.rules.find(x=>x.key===key&&!!x._priv===pv),r={key,cat:e.cat||'',for:e.for||'',veh:e.veh||'',biz:e.biz||'',split:e.split||'key'};
+ if(ex&&['cat','for','veh','biz','split'].every(k=>(ex[k]||'')===(r[k]||'')))return;await put(pv?'priv:rules':'rules',ex?.id||uid(),r)}
+const potPriv=id=>!!S.budgets.find(b=>b.id===id)?._priv;
+// Regel für einen Händler lernen (privat bleibt privat)
+async function learnKey(key,cat,pv){if(!key)return;pv=pv&&!!PKEY;const ex=S.rules.find(x=>x.key===key&&!!x._priv===pv);if(ex&&ex.cat===cat)return;await put(pv?'priv:rules':'rules',ex?.id||uid(),{...(ex||{key,split:pv?me:'key',imp:'yes'}),cat})}
+// Früher gemeinsam gespeicherte Regeln zu privaten Töpfen/Buchungen in den privaten Bereich holen
+async function rulesToPriv(){if(!PKEY)return;const L=Object.entries(DATA.rules||{}).filter(([,r])=>!r._del&&(potPriv(r.cat)||r.split==='priv'));if(!L.length)return;const t=Date.now();DATA['priv:rules']={...(DATA['priv:rules']||{})};DATA.rules={...DATA.rules};for(const[id,r]of L){DATA['priv:rules'][id]={...r,_u:t,_by:me};DATA.rules[id]={_del:1,_u:t}}rebuild();await save('rules');await save('priv:rules')}
 
 /* ================= Import: Kontoauszüge (CSV/CAMT), Splitwise, Goodbudget, Kalender (.ics) – alles lokal ================= */
 let IMP=null;
@@ -1526,8 +1539,8 @@ async function impGo(){const k=IMP.kind,src=IMP.file,bid='b'+Date.now().toString
    else if(t.amount<0){n+=bulk('expenses',[[id,{...base,title:s.title,amount:Math.abs(t.amount),paidBy:own,split:own==='konto'?'key':s.split==='priv'?me:s.split,cat:s.cat,biz:s.biz,con:s.con||'',photos:[]}]]);ch.add('expenses')}
    else if(t.amount>0&&s.split==='priv'&&PKEY){n+=bulk('priv:pincome',[[id,{...base,title:s.title,amount:t.amount}]]);ch.add('priv:pincome')}
    else{n+=bulk('income',[[id,{...base,title:s.title,amount:t.amount,from:s.kind==='dep'?s.from:(own==='konto'?'extern':own),biz:s.biz}]]);ch.add('income')}});
-  const seen=new Set();for(const[key,s]of rules){if(seen.has(key))continue;seen.add(key);const ex=S.rules.find(r=>r.key===key),r={key,cat:s.cat||'',split:own==='konto'?(ex?.split||'key'):(s.split||'key'),biz:s.biz||'',for:s.for||'',veh:s.veh||'',imp:own==='konto'?(ex?.imp||'yes'):(s.use?'yes':'no')};
-   if(!ex||['cat','split','biz','imp'].some(x=>(ex[x]||'')!==(r[x]||''))){DATA.rules={...(DATA.rules||{}),[ex?.id||uid()]:{...r,_u:Date.now(),_by:me}};ch.add('rules')}}
+  const seen=new Set();for(const[key,s]of rules){const pv=!!PKEY&&own!=='konto'&&(s.split==='priv'||!!S.biz.find(b=>b.id===s.biz)?._priv),rc=pv?'priv:rules':'rules';if(seen.has(key+pv))continue;seen.add(key+pv);const ex=S.rules.find(r=>r.key===key&&!!r._priv===pv),r={key,cat:s.cat||'',split:own==='konto'?(ex?.split||'key'):(s.split||'key'),biz:s.biz||'',for:s.for||'',veh:s.veh||'',imp:own==='konto'?(ex?.imp||'yes'):(s.use?'yes':'no')};
+   if(!ex||['cat','split','biz','imp'].some(x=>(ex[x]||'')!==(r[x]||''))){DATA[rc]={...(DATA[rc]||{}),[ex?.id||uid()]:{...r,_u:Date.now(),_by:me}};ch.add(rc)}}
   if(IMP.acc&&mod('accounts')){let a=IMP.acc==='new'?null:S.accounts.find(x=>x.id===IMP.acc);const col=a?._priv||(IMP.acc==='new'&&($('#imp_accpriv')?$('#imp_accpriv').checked:IMP.accpriv!==false)&&PKEY)?'priv:accounts':'accounts',id=a?.id||accId||uid();
    const nv={...(a||{title:($('#imp_accname')?.value??IMP.accname??'').trim()||'Konto',kind:'Girokonto',owner:own==='konto'?'alle':own,ts:Date.now()}),ibanH:IMP.ibanH||a?.ibanH||''};delete nv.id;delete nv._priv;
    if(IMP.bal&&(!a?.asOf||!IMP.bal.date||IMP.bal.date>=a.asOf)){nv.balance=Math.round(IMP.bal.amount*100)/100;nv.asOf=IMP.bal.date||ymd(new Date());nv.hist=[...(a?.hist||[]),{d:nv.asOf,b:nv.balance}].slice(-24)}
@@ -1612,7 +1625,7 @@ document.addEventListener('click',async e=>{
  if('done' in d){e.stopPropagation();if(detail)closeSheet();await completeChore(d.done);return}
  if('fix' in d){const[s,en,who]=d.fix.split(':'),a=new Date(+s),b=new Date(+en);openForm('events',null,{title:'Betreuung',d1:ymd(a),t1:ft(a),d2:ymd(b),t2:ft(b),care:Object.fromEntries((who||'').split(',').filter(Boolean).map(x=>[x,'sitter']))});return}
  if('new' in d){const pre={};if(d.preBiz)pre.biz=d.preBiz;if(d.prePriv)pre.priv=true;openForm(d.new,null,pre);return}
- if('open' in d){const[c,id]=d.open.split(':');openDetail(c,id);return}
+ if('open' in d){const[c,id]=d.open.split(':');if(c==='budgets')POTM=t.closest('[data-pmon]')?.dataset.pmon||null;openDetail(c,id);return}
  if('close' in d){closeSheet();return}
  if('save' in d){saveForm();return}
  if('edit' in d){const it=S[detail.col].find(x=>x.id===detail.id),c=detail.col;closeSheet();openForm(c,it);return}
@@ -1745,6 +1758,11 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').classL
 document.addEventListener('input',e=>{const id=e.target.id;if(id==='imp_accname'&&IMP)IMP.accname=e.target.value;if((id==='cn_tok'||id==='cn_repo')&&!KEY){const t=$('#cn_tok')?.value.trim()||'',r=$('#cn_repo')?.value.trim()||'';if(/^github_pat_\w{40,}$/.test(t)&&/^[\w.-]+\/[\w.-]+$/.test(r)){clearTimeout(window._pr);window._pr=setTimeout(()=>connect(true),400)}}});
 document.addEventListener('change',async e=>{
  const el=e.target;
+ if(el.matches('[data-pmv],[data-pacc]')&&detail?.col==='budgets'){const id=el.dataset.pmv||el.dataset.pacc,e=S.expenses.find(x=>x.id===id);if(!e)return;const c=colOf('expenses',e),n={...e};delete n.id;delete n._priv;
+  if(el.dataset.pmv){const from=detail.id,to=el.value;if(n.cats&&Object.keys(n.cats).length>1){const cs={...n.cats};cs[to]=Math.round(((num(cs[to])||0)+num(cs[from]))*100)/100;delete cs[from];n.cats=cs;n.cat=Object.keys(cs)[0]}else{n.cat=to;delete n.cats}
+   await put(c,id,n);await learnKey(mKey(e.title||e.note),to,!!e._priv);toast('Verschoben nach „'+(S.budgets.find(b=>b.id===to)?.name||'')+'“')}
+  else{n.acc=el.value;await put(c,id,n);toast('Konto geändert')}
+  const keep=detail.id;openDetail('budgets',keep);return}
  if(el.matches('[data-up]')){const f=el.files?.[0];el.value='';if(!f)return;const p=await upload(f,formSpec?formPriv:false);if(!p)return;
   if(formSpec){formPhotos.push(p);const box=$('#fph');if(box)box.innerHTML=phHTML(formPhotos,true)}else if(view==='tiere'){const pt=S.pets.find(x=>x.id===(sub.pet||S.pets[0]?.id));if(pt)await put('pets',pt.id,{...pt,photos:[...(pt.photos||[]),p]})}return}
  if(el.matches('[data-impfile]')){const f=el.files?.[0];el.value='';if(f)impStart(f);return}
