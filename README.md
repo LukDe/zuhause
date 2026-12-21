@@ -50,7 +50,7 @@ Den Schlüssel benutzen alle im Haushalt. Gebt ihn persönlich weiter oder über
 ### 3. App öffnen und verbinden
 Beim ersten Öffnen führt ein **Einrichtungs-Guide** durch alles. Er unterscheidet „Neuen Haushalt gründen“, „Einem Haushalt beitreten“ (Einladungslink) und „App neu installiert / neues Handy“.
 
-- Link zur App öffnen (siehe unten), Daten-Repo `LukDe/zuhause-daten` und Zugangsschlüssel eintragen und ein **Haushalts-Passwort** wählen (mindestens 14 Zeichen, oder „Sicheres Passwort vorschlagen“).
+- Link zur App öffnen (siehe unten), Daten-Repo (z. B. `deinname/zuhause-daten`) und Zugangsschlüssel eintragen und ein **Haushalts-Passwort** wählen (mindestens 14 Zeichen, oder „Sicheres Passwort vorschlagen“).
 - Beim ersten Mal das Passwort wiederholen, damit wird der Haushalt angelegt. Danach Gerätesperre wählen und eintragen, wer im Haushalt wohnt (Erwachsene, Kinder, Tiere).
 - Jede weitere Person öffnet denselben Link und gibt Repo, Schlüssel und dasselbe Passwort ein. Danach tippt sie auf „Wer bist du?“.
 
