@@ -101,9 +101,9 @@ async function pull(){
   if(sha&&sha!==SHA[p]){const bytes=await blob(sha);const items=JSON.parse(td.decode(await dec(bytes,aad,k))).items||{};DATA[c]=merge(DATA[c],items);SHA[p]=sha;ch=true;idb.set('c:'+c,{sha,bytes}).catch(()=>{})}
   if(!sha&&SHA[p])delete SHA[p]}
  if(await loadWork())ch=true;
- lastSync=Date.now();syncErr='';loaded=true;
+ const firstLoad=!loaded;lastSync=Date.now();syncErr='';loaded=true;
  setTimeout(flushOffline,50);setTimeout(prefetchImportant,1500);idb.set('lastSync',lastSync).catch(()=>{});saveBgPaths();
- if(ch)rebuild();else header();
+ if(ch)rebuild();else if(firstLoad)render();else header();
  if(KEY&&S.hh)ensureWorkKey();
  if(KEY&&S.hh&&me)bookAuto()}
 /* Daueraufträge, Verträge und Kredite automatisch buchen. Feste IDs pro Monat → nie doppelt, auch auf mehreren Geräten. */
