@@ -75,7 +75,7 @@ async function blob(sha,cache){if(cache){try{const c=await idb.get('b:'+sha);if(
 const putFile=(path,bytes,msg,sha)=>gh('/contents/'+path,{method:'PUT',body:JSON.stringify({message:'Update',content:b64(bytes),branch:BR,...(sha?{sha}:{})})});
 
 /* ================= Daten & Sync ================= */
-const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge'];
+const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge','shophist'];
 const PCOLS=['loans','accounts','vorsorge','budgets','expenses'];            // dürfen privat sein (eigener Schlüssel)
 const ALL=['meta',...COLS];
 const S={hh:null};COLS.forEach(c=>S[c]=[]);
@@ -211,7 +211,7 @@ function field(f,v){const id='f_'+f.k,val=v??f.d??'',cls=`fld${f.half?' half':''
 function readForm(spec){const o={};for(const f of spec){const e=document.getElementById('f_'+f.k);if(!e)continue;o[f.k]=f.t==='multi'?[...e.querySelectorAll('input:checked')].map(x=>x.value):f.t==='pct'?Object.fromEntries([...e.querySelectorAll('[data-pk]')].filter(x=>x.value!=='').map(x=>[x.dataset.pk,num(x.value)])):f.t==='care'?Object.fromEntries([...e.querySelectorAll('[data-dep]')].filter(x=>x.value).map(x=>[x.dataset.dep,x.value])):f.t==='check'?e.checked:f.t==='num'?numIn(e.value):e.value.trim()}return o}
 function applyIf(){for(const f of formSpec||[]){const w=$(`#pan [data-k="${f.k}"]`);if(!w)continue;let show=true;
  if(f.if){const e=document.getElementById('f_'+f.if[0]);show=!!e&&(e.type==='checkbox'?(e.checked?'on':'')===f.if[1]:e.value===f.if[1])}if(f.ifin){const e=document.getElementById('f_'+f.ifin[0]);show=!!e&&f.ifin[1].includes(e.value)}if(f.ifn){const e=document.getElementById('f_'+f.ifn[0]);if(e&&e.value===f.ifn[1])show=false}if(f.ifnot){const e=document.getElementById('f_'+f.ifnot);show=!(e&&e.checked)}if(f.ifnot2){const e=document.getElementById('f_'+f.ifnot2);if(e&&e.checked)show=false}w.classList.toggle('hide',!show)}}
-function openSheet(html){$('#pan').innerHTML=html;$('#sheet').classList.remove('hide');document.body.style.overflow='hidden'}
+function openSheet(html){$('#pan').innerHTML=html;{const h=$('#pan h2'),x=h?.querySelector('.x');if(h&&x&&$('#pan input:not([type=checkbox]):not([type=file]):not(.secret),#pan textarea')&&!h.querySelector('[data-mic]')){const b=document.createElement('button');b.type='button';b.className='x mic';b.dataset.mic='1';b.setAttribute('aria-label','Sprechen');b.textContent='🎤';h.insertBefore(b,x)}}$('#sheet').classList.remove('hide');document.body.style.overflow='hidden'}
 function closeSheet(){$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
 
 /* ================= Haushalt: Mitglieder, Module, Anteile ================= */
@@ -412,7 +412,7 @@ V.geld=()=>{
  if(sub.geld==='kas')return seg+(vkAny()?nav:'')+kasseView(m);
  if(sub.geld==='ein'&&mod('shopping')){const op=S.shopping.filter(s=>!s.done).sort((a,b)=>(a._u||0)-(b._u||0)),dn=S.shopping.filter(s=>s.done);
   const it=s=>`<div class="row"><button class="chk-btn${s.done?' on':''}" data-shop="${esc(s.id)}" aria-label="${s.done?'Zurück auf die Liste':'In den Wagen'}"></button><div class="t"><b style="${s.done?'text-decoration:line-through;opacity:.6':''}">${esc(s.title)}</b><span>${esc(nm(s.by))}</span></div><button class="x" data-shopdel="${esc(s.id)}" aria-label="Entfernen">×</button></div>`;
-  return seg+card('Einkaufsliste',`<form class="cmf" id="shopf" style="margin:0 0 6px"><input id="shopin" data-keep placeholder="z. B. Hafermilch, Windeln …" autocomplete="off" class="inl"><button class="btn">Dazu</button></form><p class="mute" style="margin:0 0 6px">Mehrere mit Komma trennen.${mod('meals')?' <a href="#essen">Aus dem Essensplan übernehmen</a>':''}</p>${op.length?op.map(it).join(''):empty('Nichts auf der Liste.')}`)
+  return seg+shopSugHTML()+card('Einkaufsliste',`<form class="cmf" id="shopf" style="margin:0 0 6px"><input id="shopin" data-keep placeholder="z. B. Hafermilch, Windeln …" autocomplete="off" class="inl"><button class="btn">Dazu</button></form><p class="mute" style="margin:0 0 6px">Mehrere mit Komma trennen.${mod('meals')?' <a href="#essen">Aus dem Essensplan übernehmen</a>':''}</p>${op.length?op.map(it).join(''):empty('Nichts auf der Liste.')}`)
   +(dn.length?card(`Im Wagen (${dn.length})`,dn.map(it).join('')+`<div class="acts"><label class="btn">📷 Bon scannen & abschließen<input type="file" accept="image/*" capture="environment" hidden data-scan data-scan-shop></label><button class="btn ghost" data-shopdone>Ohne Bon abschließen</button><button class="btn ghost" data-shopclear>Nur leeren</button></div>`):'')}
  if(sub.geld==='aus'){
   const ex=S.expenses.filter(e=>inMonth(e.date,m)&&!e.biz).sort((a,b)=>String(b.date).localeCompare(String(a.date))),tot=ex.filter(e=>!e.settle).reduce((s,e)=>s+num(e.amount),0),tr=transfers(),n=nets();
@@ -554,6 +554,75 @@ V.vorsorge=()=>{const isAd=memberById(me)&&memberById(me).kind!=='child';let h='
  return h+`<button class="btn fab" data-new="vorsorge"${PKEY?' data-pre-priv="1"':''}>+ Vorsorge</button>`};
 const VTN={not:'Notgroschen',leben:'Ausgaben',schuld:'Kredite',alter:'Alter',spar:'Quote',schutz:'Schutz',akt:'aktuell'};
 const VTALK={not:'Notgroschen – wie lange kämen wir ohne Einkommen aus?',leben:'Ausgaben und Einkommen passen nicht ganz – wo können wir sparen?',schuld:'Ratenlast ist hoch – brauchen wir einen Plan?',alter:'Reicht es im Alter? Wer zahlt wie viel in die Vorsorge?',spar:'Zu wenig Vorsorge – was können wir umschichten?',schutz:'Wer ist abgesichert, wenn jemand krank wird oder ausfällt?',akt:'Vorsorge-Stände mal wieder gemeinsam durchgehen'};
+
+// ---- Smarte Einkaufsliste: Vorschläge aus eurer Einkaufs-Historie (Liste + gescannte Bons), alles lokal berechnet ----
+const shopKey=t=>String(t||'').toLowerCase().replace(/\b(bio|ja!?|gut ?& ?günstig|k-classic|rewe|edeka|alnatura|dm|rossmann|vegan|frisch|frische)\b/g,' ').replace(/[0-9%,.\/*+×x]+(\s*(kg|g|gr|l|ml|stk|st|er|x))?\b/g,' ').replace(/[^a-zäöüß ]/g,' ').replace(/\s+/g,' ').trim();
+const SHELF=[[/hack/,2],[/fisch|lachs/,2],[/brötchen|broetchen|croissant/,2],[/hähnchen|haehnchen|hühnchen|fleisch|steak|schnitzel/,3],[/brot\b|brot$/,5],[/beere|erdbeer|himbeer|heidelbeer/,4],[/salat|spinat|rucola|kräuter|kraeuter|basilikum|petersilie/,5],[/pilz|champignon/,5],[/avocado|banane/,6],[/tomate|gurke|paprika|zucchini/,8],[/milch/,8],[/wurst|schinken|aufschnitt|salami/,8],[/sahne|schmand|creme fraiche/,10],[/quark|joghurt|skyr/,14],[/tofu/,14],[/käse|kaese|mozzarella|feta/,18],[/eier|ei$/,25],[/butter/,40]];
+const shelfOf=k=>(SHELF.find(([re])=>re.test(k))||[])[1]||0;
+const cap=t=>t.replace(/\b\p{L}/gu,c=>c.toUpperCase());
+function shopHistory(){const H={},listKeys=new Set(S.shophist.filter(h=>!h.skip).map(h=>h.k));
+ const add=(k,title,d)=>{if(!k||k.length<2||!d)return;const x=H[k]||(H[k]={k,title,days:new Set()});x.days.add(String(d).slice(0,10));if(title)x.title=title};
+ for(const h of S.shophist)if(!h.skip)add(h.k,h.t,h.d);
+ for(const e of S.expenses)if(Array.isArray(e.items)&&!e.biz)for(const i of e.items){const k=shopKey(i.t);if(!k)continue;const lk=[...listKeys].find(l=>l.length>=3&&(k===l||k.split(' ').includes(l)||k.includes(l)));add(lk||k,lk?null:cap(k),e.date)}
+ return Object.values(H).map(x=>({...x,days:[...x.days].sort()}))}
+function shopSuggest(){const t0=today(),dd=s=>Math.round((t0-pd(s))/864e5),open=new Set(S.shopping.map(s=>shopKey(s.title))),out=[];
+ const skip=new Set(S.shophist.filter(h=>h.skip&&dd(h.d)<10).map(h=>h.k));
+ for(const x of shopHistory()){if(open.has(x.k)||skip.has(x.k))continue;const ds=x.days,n=ds.length,since=dd(ds[n-1]);if(since<1)continue;
+  const gaps=[];for(let i=1;i<n;i++)gaps.push(Math.max(1,dd(ds[i-1])-dd(ds[i])));gaps.sort((a,b)=>a-b);const I=gaps.length?gaps[Math.floor(gaps.length/2)]:0;
+  const shelf=shelfOf(x.k);let why='',sc=0;
+  if(n>=3&&I&&since>=I*2.5&&n>=4){why=`Lange nicht gekauft – sonst etwa alle ${I} Tage`;sc=2+Math.min(3,since/I/3)}
+  else if(n>=3&&I&&since>=I*.9){why=`Wieder fällig – kaufst du etwa alle ${I} Tage`;sc=3+since/I}
+  if(shelf&&since>=shelf&&since<=shelf+21&&(!I||since<I*2.5)){const w=`Vor ${since} Tagen gekauft – wahrscheinlich abgelaufen oder alle`;if(sc<3.5){why=w;sc=3.5}}
+  if(!why){const doy=d=>{const x=pd(d);return Math.round((x-new Date(x.getFullYear(),0,1))/864e5)},td=doy(ymd(t0));
+   const last=ds.filter(d=>{const a=dd(d);return a>300&&a<430&&Math.min(Math.abs(doy(d)-td),365-Math.abs(doy(d)-td))<=14});
+   if(last.length&&since>45){why='Um diese Zeit letztes Jahr gekauft';sc=1.5+last.length/2}}
+  if(why)out.push({k:x.k,title:x.title,why,sc})}
+ return out.sort((a,b)=>b.sc-a.sc).slice(0,8)}
+let SUG=[];
+function shopSugHTML(){SUG=shopSuggest();if(!SUG.length)return '';
+ return card('Vorschläge',SUG.map((x,i)=>`<div class="row"><button class="chk-btn" data-sugadd="${i}" aria-label="Auf die Liste"></button><div class="t"><b>${esc(x.title)}</b><span>${esc(x.why)}</span></div><button class="btn ghost sm" data-sugadd="${i}">+ Liste</button><button class="x" data-sugskip="${i}" aria-label="Diesmal nicht">×</button></div>`).join('')+(SUG.length>1?`<div class="acts"><button class="btn ghost sm" data-sugall="1">Alle auf die Liste</button></div>`:''),' <span class="pill">aus eurer Historie</span>')}
+function logBought(title){const k=shopKey(title);if(!k)return;DATA.shophist={...(DATA.shophist||{}),[uid()]:{k,t:title,d:ymd(new Date()),by:me,_u:Date.now(),_by:me}}}
+
+// ---- Sprache: Spracherkennung des Geräts/Browsers (keine KI, kein eigener Server); Befehle werden lokal erkannt ----
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let lastField=null,REC=null;
+document.addEventListener('focusin',e=>{const el=e.target;if(el.matches?.('input:not([type=checkbox]):not([type=file]):not([type=date]):not([type=time]):not([type=month]),textarea')&&!el.classList.contains('secret'))lastField={el,t:Date.now()}},true);
+const NW={null:0,ein:1,eins:1,eine:1,zwei:2,drei:3,vier:4,fünf:5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,elf:11,zwölf:12,fünfzehn:15,zwanzig:20,dreißig:30,vierzig:40,fünfzig:50,hundert:100};
+function voiceAmount(t){let m=t.match(/(\d+(?:[.,]\d{1,2})?)\s*(?:€|euro)?(?:\s*(?:und\s*)?(\d{1,2})\s*(?:cent|ct))?/i);if(m){let a=num(m[1].replace('.',','));if(m[2])a+=+m[2]/100;return{a,raw:m[0]}}
+ m=t.match(new RegExp('\\b('+Object.keys(NW).join('|')+')\\s*euro','i'));return m?{a:NW[m[1].toLowerCase()],raw:m[0]}:null}
+function voiceDate(t){const d=new Date();let hit=false;
+ if(/übermorgen/i.test(t)){d.setDate(d.getDate()+2);hit=true}else if(/morgen/i.test(t)){d.setDate(d.getDate()+1);hit=true}else if(/heute/i.test(t))hit=true;
+ const wd=['sonntag','montag','dienstag','mittwoch','donnerstag','freitag','samstag'],w=wd.findIndex(x=>new RegExp('\\b'+x,'i').test(t));if(!hit&&w>-1){let k=(w-d.getDay()+7)%7||7;d.setDate(d.getDate()+k);hit=true}
+ const dm=t.match(/\b(\d{1,2})\.\s?(\d{1,2})\.?/);if(dm){d.setMonth(+dm[2]-1,+dm[1]);if(d<today())d.setFullYear(d.getFullYear()+1);hit=true}
+ const tm=t.match(/(?:um\s*)?(\d{1,2})(?::(\d{2})|\s*uhr\s*(\d{1,2})?)/i);return{d1:ymd(d),t1:tm&&/uhr|:|um/i.test(tm[0])?pad(+tm[1])+':'+pad(+(tm[2]||tm[3]||0)):'',hit}}
+const capFirst=t=>t.charAt(0).toUpperCase()+t.slice(1);
+function voiceItems(t){return t.replace(/\b(bitte|setz(e)?|schreib(e)?|pack(e)?|tu(e)?|wir brauchen|brauchen|noch|mal|auf die einkaufsliste|auf die liste|einkaufsliste|zur einkaufsliste|kaufen|besorgen|einkaufen)\b/gi,' ').split(/,|\bund\b|\bsowie\b|\bplus\b/i).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>1).map(capFirst)}
+async function voiceCommand(raw){const t=raw.trim(),l=t.toLowerCase();if(!t)return;
+ const pets=S.pets.filter(p=>!p.left),petIn=pets.find(p=>l.includes(p.name.toLowerCase()))||(pets.length===1?pets[0]:null);
+ if(/einkaufsliste|auf die liste|wir brauchen|\bkaufen\b|besorgen/.test(l)&&mod('shopping')){const it=voiceItems(t);if(it.length){for(const x of it)DATA.shopping={...(DATA.shopping||{}),[uid()]:{title:x,by:me,done:false,_u:Date.now(),_by:me}};rebuild();await save('shopping');toast('Auf der Liste: '+it.join(', '));return}}
+ if(/gassi/.test(l)&&petIn){await put('petLog',uid(),{pet:petIn.id,type:'gassi',date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()});toast('Gassi mit '+petIn.name+' eingetragen');return}
+ if(/gefüttert|futter gegeben|fressen gegeben/.test(l)&&petIn){await put('petLog',uid(),{pet:petIn.id,type:'futter',date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()});toast(petIn.name+' gefüttert eingetragen');return}
+ if(/^(nachricht|chat|schreib(e)?\s+(an\s+)?\w+|sag(e)?\s+\w+)\b/.test(l)){const msg=t.replace(/^(nachricht( an \w+)?|chat|schreib(e)?\s+(an\s+)?\w+|sag(e)?\s+\w+)[:,]?\s*/i,'');location.hash='chat';setTimeout(()=>{const ta=$('#chatin');if(ta){ta.value=capFirst(msg);ta.focus()}},250);return}
+ if(/ich bin (weg|unterwegs|nicht da|nicht zu hause)/.test(l)){openSheet(awayHTML());return}
+ if(/termin|kalender|eintragen am|erinner/.test(l)){const v=voiceDate(t),title=capFirst(t.replace(/\b(termin|kalender|neuer|neuen|eintragen|trag(e)?|ein|am|um|heute|übermorgen|morgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|\d{1,2}(:\d{2})?\s*uhr(\s*\d{1,2})?|\d{1,2}\.\s?\d{1,2}\.?)\b/gi,' ').replace(/\s+/g,' ').trim())||'Termin';openForm('events',null,{title,d1:v.d1,...(v.t1?{t1:v.t1}:{})});return}
+ const am=voiceAmount(t);
+ if(am&&am.a>0){const title=capFirst(t.replace(am.raw,' ').replace(/\b(ich|habe|hab|ausgabe|ausgegeben|bezahlt|gezahlt|gekauft|für|fürs|bei|im|in|beim|euro|€|eingeben|eintragen)\b/gi,' ').replace(/\s+/g,' ').trim())||'Ausgabe';
+  const cat=S.rules.find(r=>r.key===mKey(title))?.cat||guessCat(title)||'',id=uid();
+  await put('expenses',id,{title,amount:Math.round(am.a*100)/100,date:ymd(new Date()),paidBy:me,split:'key',cat,by:me,ts:Date.now(),photos:[]});toastA(money(am.a)+' · '+title+' gespeichert','Rückgängig',()=>del('expenses',id));return}
+ VOICE=t;openSheet(`<h2>Was soll ich damit machen?<button class="x" data-close aria-label="Schließen">×</button></h2><p>„${esc(t)}“</p><div class="qgrid">${mod('shopping')?'<button class="qt" data-vdo="shop">🛒<b>Einkaufsliste</b></button>':''}<button class="qt" data-vdo="chat">💬<b>Als Nachricht</b></button><button class="qt" data-vdo="event">📅<b>Als Termin</b></button><button class="qt" data-vdo="exp">💶<b>Als Ausgabe</b></button></div>`)}
+let VOICE='';
+function voiceInto(el,t){if(el.inputMode==='decimal'||el.type==='number'){const a=voiceAmount(t);el.value=a?String(a.a).replace('.',','):t}else{const v=el.value;el.value=(v&&!/\s$/.test(v)?v+' ':v)+t}el.dispatchEvent(new Event('input',{bubbles:true}));el.focus()}
+function listen(){
+ const sheetOpen=!$('#sheet').classList.contains('hide'),target=lastField&&Date.now()-lastField.t<4000&&document.contains(lastField.el)&&(sheetOpen?$('#pan').contains(lastField.el):true)?lastField.el:(sheetOpen?$('#pan input:not([type=checkbox]):not([type=file]):not([type=date]):not([type=time]),#pan textarea'):null);
+ if(!SR){openSheet(`<h2>Spracheingabe<button class="x" data-close aria-label="Schließen">×</button></h2><p>Dieser Browser bietet keine Spracherkennung an. Du kannst trotzdem überall sprechen: in ein Feld tippen und auf der Tastatur das <b>Mikrofon</b> antippen (iPhone: Diktierfunktion; Android: Gboard-Mikrofon).</p><p class="mute">Tipp: Auf dem iPhone unter Einstellungen → Allgemein → Tastatur „Diktierfunktion“ einschalten.</p>`);return}
+ try{REC?.abort()}catch{}
+ const r=new SR();REC=r;r.lang='de-DE';r.interimResults=true;r.maxAlternatives=1;r.continuous=false;let fin='',live='';
+ const box=document.createElement('div');box.className='voicebox';box.innerHTML=`<div class="vdot"></div><div class="vtxt">${target?'Sprich – ich schreibe ins Feld …':'Sprich, z. B. „12 Euro Rewe“, „Milch und Eier auf die Einkaufsliste“, „Gassi“, „Termin morgen 15 Uhr Tierarzt“'}</div><button class="btn sm" data-vstop>Fertig</button>`;document.body.append(box);
+ const end=()=>{box.remove();REC=null};
+ r.onresult=e=>{live='';fin='';for(const x of e.results){if(x.isFinal)fin+=x[0].transcript;else live+=x[0].transcript}box.querySelector('.vtxt').textContent=(fin+live)||'…'};
+ r.onerror=e=>{end();toast(e.error==='not-allowed'||e.error==='service-not-allowed'?'Mikrofon nicht erlaubt – in den Einstellungen freigeben.':e.error==='no-speech'?'Nichts gehört.':'Spracherkennung gerade nicht verfügbar.')};
+ r.onend=()=>{const t=(fin||live).trim();end();if(!t)return;if(target)voiceInto(target,t);else voiceCommand(t)};
+ try{r.start()}catch{end();toast('Spracherkennung konnte nicht starten.')}}
 
 V.vertraege=()=>{
  const L=S.contracts,tot=L.reduce((s,c)=>s+monthly(c),0),fair=k=>L.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c)*(c.payer==='jeder'?weights()[k]||0:(shareMap(c)[k]||0)),0),by=k=>L.filter(c=>c.payer===k&&!c.biz).reduce((s,c)=>s+monthly(c),0);
@@ -1046,6 +1115,7 @@ function quickHTML(){QR=recentExp();const t=ymd(new Date()),due=openChores().fil
  <p class="mute" style="margin:2px 0 12px;font-size:13px">Betrag antippen und eingeben, dann wofür – oder erst wofür, dann Betrag. Bezahlt von dir, nach Schlüssel geteilt, Topf wird gelernt.</p>
  <div class="qgrid">
   <label class="qt">📷<b>Bon scannen</b><input type="file" accept="image/*" capture="environment" hidden data-scan></label>
+  <button class="qt" data-mic>🎤<b>Sprechen</b></button>
   <button class="qt" data-qaway>🚶<b>Ich bin weg</b></button>
   ${pets.map(p=>`<button class="qt" data-plq="${esc(p.id)}:gassi" data-qclose>🦮<b>Gassi ${esc(p.name)}</b></button>`).join('')}
   ${pets.length===1?`<button class="qt" data-plq="${esc(pets[0].id)}:futter" data-qclose>🥣<b>Futter ${esc(pets[0].name)}</b></button>`:''}
@@ -1417,7 +1487,13 @@ document.addEventListener('click',async e=>{
  if('balin' in d){const v=numIn($('#balin').value);if(v===''){toast('Betrag eingeben');return}const a=S.accounts.find(x=>x.id===detail.id);const n={...a,balance:v,asOf:ymd(new Date()),hist:[...(a.hist||[]),{d:ymd(new Date()),b:v}].slice(-24)};closeSheet();toast('Kontostand aktualisiert');await put(colOf('accounts',a),a.id,n);return}
  if('restin' in d){const v=numIn($('#restin').value);if(v===''){toast('Betrag eingeben');return}const l=S.loans.find(x=>x.id===detail.id);closeSheet();toast('Restschuld aktualisiert');await put(colOf('loans',l),l.id,{...l,rest:v,asOf:ymd(new Date())});return}
  if('goaldone' in d){const g=S.goals.find(x=>x.id===detail.id);closeSheet();toast('Glückwunsch!');await put('goals',g.id,{...g,done:true});return}
- if('shop' in d){const s=S.shopping.find(x=>x.id===d.shop);if(s)await put('shopping',s.id,{...s,done:!s.done});return}
+ if('shop' in d){const s=S.shopping.find(x=>x.id===d.shop);if(s){if(!s.done&&!s.logged){logBought(s.title);save('shophist')}await put('shopping',s.id,{...s,done:!s.done,logged:true})}return}
+ if('sugadd' in d){const x=SUG[+d.sugadd];if(x){toast(x.title+' auf der Liste');await put('shopping',uid(),{title:x.title,by:me,done:false})}return}
+ if('sugall' in d){for(const x of SUG)DATA.shopping={...(DATA.shopping||{}),[uid()]:{title:x.title,by:me,done:false,_u:Date.now(),_by:me}};toast(SUG.length+' Vorschläge auf der Liste');rebuild();await save('shopping');return}
+ if('sugskip' in d){const x=SUG[+d.sugskip];if(x){await put('shophist',uid(),{k:x.k,skip:true,d:ymd(new Date()),by:me})}return}
+ if('mic' in d){listen();return}
+ if('vstop' in d){try{REC?.stop()}catch{}return}
+ if('vdo' in d){const t=VOICE;closeSheet();if(d.vdo==='shop')await voiceCommand('auf die Einkaufsliste '+t);else if(d.vdo==='chat'){location.hash='chat';setTimeout(()=>{const ta=$('#chatin');if(ta){ta.value=t;ta.focus()}},250)}else if(d.vdo==='event')openForm('events',null,{title:capFirst(t),...(()=>{const v=voiceDate(t);return{d1:v.d1,...(v.t1?{t1:v.t1}:{})}})()});else openForm('expenses',null,{title:capFirst(t)});return}
  if('shopdel' in d){await del('shopping',d.shopdel);return}
  if('shopclear' in d){for(const s of S.shopping.filter(x=>x.done))DATA.shopping[s.id]={_del:1,_u:Date.now()};rebuild();await save('shopping');return}
  if('shopdone' in d){const items=S.shopping.filter(x=>x.done);openForm('expenses',null,{title:'Einkauf',note:items.map(x=>x.title).join(', ')});afterSave=async()=>{for(const s of items)DATA.shopping[s.id]={_del:1,_u:Date.now()};rebuild();await save('shopping')};return}

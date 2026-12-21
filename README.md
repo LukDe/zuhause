@@ -71,6 +71,14 @@ App-Updates kommen automatisch: Was in diesem Repo landet, haben beide beim näc
 - **Dein Abgleich:** Für jede Person zeigt die App, wie viel für Gemeinsames auf dem eigenen Konto liegen sollte: Kassengeld, das noch bei dir liegt, offene Überweisungen und gemeinsame Verträge, die diesen Monat noch von deinem Konto abgehen. Mit eingetragenem Kontostand (gern im privaten Bereich) zeigt sie auch, was davon frei ist.
 - **Töpfe:** Monatsbudget für Essen, Freizeit usw. Bei „Rest mitnehmen“ spart der Topf an, z. B. für Urlaub.
 
+## Smarte Einkaufsliste
+
+Abgehakte Sachen merkt sich die App (verschlüsselt, wie alles). Daraus schlägt sie vor: was ihr regelmäßig kauft und wieder fällig ist, was ihr lange nicht mehr gekauft habt, was wahrscheinlich abgelaufen oder alle ist (Milch, Brot, Obst …) und was ihr um diese Zeit letztes Jahr gekauft habt. Gescannte Bons zählen mit. Ein Tipp setzt den Vorschlag auf die Liste, × blendet ihn 10 Tage aus.
+
+## Sprache
+
+Das Mikrofon oben (und in jedem Formular) nutzt die Spracherkennung des Handys bzw. Browsers – keine KI, kein eigener Server; die Befehle erkennt die App selbst. Beispiele: „12,50 Euro Supermarkt“, „Milch und Eier auf die Einkaufsliste“, „Gassi“, „Termin morgen 15 Uhr Zahnarzt“, „Nachricht: bin gleich da“, „Ich bin weg“. In einem Formular wird ins zuletzt angetippte Feld diktiert. Auf dem iPhone verarbeitet Apples Diktierfunktion die Sprache (je nach Gerät auf dem Gerät oder bei Apple). Ohne Unterstützung im Browser geht immer das Mikrofon der Tastatur.
+
 ## Vorsorge (Alter, Notgroschen, Krankheit)
 
 Unter Mehr → Vorsorge legt jede Person ihren **privaten** Vorsorge-Check an: Nettoeinkommen, Geburtsjahr, gesetzliche Rente laut Renteninformation, Betriebsrente, Riester/Rürup, Depot, Notgroschen und Versicherungen (Krankenversicherung, Berufsunfähigkeit, Haftpflicht, Risikoleben, Pflege). Die App prüft mit Faustregeln (alle Annahmen änderbar):
