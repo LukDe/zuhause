@@ -1425,6 +1425,18 @@ const memberIn=txt=>adults().find(a=>a.name.length>=3&&new RegExp('\\b'+a.name.r
 const normT=x=>String(x||'').toLowerCase().replace(/ä|ae/g,'a').replace(/ö|oe/g,'o').replace(/ü|ue/g,'u').replace(/ß/g,'ss').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]+/g,' ');
 const BIZSTOP=new Set(['gmbh','laden','shop','firma','verein','praxis','gbr','und','the','der','die','das','mein','meine','unser','haus','cafe','store','hofladen']);
 function bizMatch(txt){if(!mod('biz')||!S.biz.length)return '';const t=' '+normT(txt)+' ';for(const b of S.biz){const ws=[...normT(b.title).split(' '),...normT(b.keys||'').split(/[ ,]+/)].filter(w=>w.length>=4&&!BIZSTOP.has(w));const full=normT(b.title).trim();if((full.length>=5&&t.includes(' '+full+' '))||ws.some(w=>new RegExp('\\b'+w+'\\b').test(t))||String(b.keys||'').split(',').map(x=>normT(x).trim()).filter(x=>x.length>=3).some(k=>t.includes(k)))return b.id}return ''}
+
+// Splitwise-Abgleich: Was steht in der App (aus Splitwise) im Zeitraum der Datei, aber nicht mehr in der Datei?
+// Gleiche Zeilen (z. B. zweimal derselbe Kaffee am selben Tag) bekommen eigene IDs
+function swIds(R){const seen={};return R.map(r=>{const k=r.join('|'),n=seen[k]=(seen[k]||0)+1;return 'imp-sw-'+fnv(k)+(n>1?'#'+n:'')})}
+function swCheck(){const R=IMP.rows.slice(1).filter(r=>dateAny(r[0])&&(!r[4]||/^eur$/i.test(r[4]))&&numDE(r[3])>0);if(!R.length)return null;
+ const ds=R.map(r=>dateAny(r[0])).sort(),a=ds[0],b=ds.at(-1),IDS=swIds(R),ids=new Set(IDS);
+ const inR=S.expenses.filter(e=>e.imported==='splitwise'&&!String(e.id).startsWith('imp-sw-bal')&&e.date>=a&&e.date<=b);
+ const stale=inR.filter(e=>!ids.has(e.id)),missing=IDS.filter(id=>!S.expenses.some(e=>e.id===id)).length;
+ // Saldo-Vergleich für den Zeitraum (erste erwachsene Person)
+ const ad=adults()[0]?.id;let fileNet=0;const P=IMP.persons;for(const r of R)P.forEach((p,i)=>{if(IMP.map[p]===ad)fileNet+=numDE(r[5+i])||0});
+ let appNet=0;for(const e of inR.filter(e=>!stale.includes(e))){const amt=num(e.amount);if(e.settle){if(e.paidBy===ad)appNet+=amt;if(e.split===ad)appNet-=amt;continue}const sh=e.shares||{};if(e.paidBy===ad)appNet+=amt;appNet-=num(sh[ad]||0)}
+ return {a,b,stale,missing,fileNet:Math.round(fileNet*100)/100,appNet:Math.round(appNet*100)/100,ad}}
 const swCut=()=>S.expenses.filter(e=>e.imported==='splitwise').map(e=>String(e.date||'')).sort().pop()||'';
 function suggestTx(t,owner){const _o=suggestTx0(t,owner);if(_o.kind==='settle'&&_o.use){const c=swCut();if(c&&String(t.date)<=c){_o.use=false;_o.pre=true;_o.why='Ausgleich vor der Splitwise-Übernahme – steckt schon im Saldo'}}return _o}
 function suggestTx0(t,owner){const key=mKey(t.name||t.memo),rule=S.rules.find(r=>r.key===key),txt=(t.name+' '+t.memo),shared=owner==='konto',o={use:false,why:'',title:t.name||(t.memo||'').split(' · ')[0].slice(0,40)||'Umsatz',cat:'',split:shared?'key':owner,biz:'',veh:'',for:''};
@@ -1487,6 +1499,7 @@ V.import=()=>{const intro=card('Daten importieren',`<p>Alles wird <b>nur auf die
  if(IMP.kind==='splitwise'){const R=IMP.rows.slice(1).filter(r=>dateAny(r[0])),bal=IMP.rows.find(r=>!dateAny(r[0])&&/total balance|gesamtsaldo|gesamtbilanz|saldo gesamt|gesamt/i.test(r[1]||''));
   return back+card('Splitwise',`<p>${R.length} Einträge gefunden. Wer ist wer?</p>${IMP.persons.map(p=>`<div class="pctrow"><span>${esc(p)}</span>${selO([['','– ignorieren'],...A()],IMP.map[p],`data-impmap="${esc(p)}"`)}</div>`).join('')}
    ${bal?`<p class="mute">Saldo laut Splitwise: ${IMP.persons.map((p,i)=>esc(p)+' '+money(numDE(bal[5+i]))).join(', ')}</p>`:''}
+   ${(()=>{const c=swCheck();if(!c)return '';IMP._swc=c;const st=c.stale;return `<div class="note"><b>Abgleich ${esc(fd(c.a))} – ${esc(fd(c.b))}</b><br>${!c.missing&&!st.length&&Math.abs(c.fileNet-c.appNet)>.009?`Für ${esc(nm(c.ad))} ergibt dieser Zeitraum laut Splitwise ${money(c.fileNet)}, in der App ${money(c.appNet)}. `:''}${c.missing?c.missing+' Einträge fehlen in der App und werden ergänzt.':'Alle Einträge der Datei sind schon in der App.'}${st.length?`<br>${st.length} Einträge stehen in der App, aber nicht (mehr) in dieser Datei – meist in Splitwise später geändert oder gelöscht. Angehakte werden entfernt:`+st.map(e=>`<label class="chk"><input type="checkbox" data-swstale="${esc(e.id)}" checked> ${esc(fd(e.date))} · ${esc(e.title)} · ${money(e.amount)} · ${esc(nm(e.paidBy))}</label>`).join(''):''}</div>`})()}
    <label class="chk"><input type="checkbox" id="imp_hist" checked> Alle Ausgaben übernehmen (für Auswertungen). Ohne Haken wird nur der offene Saldo übernommen.</label>
    <div class="acts"><button class="btn" data-impgo>Übernehmen</button></div><p class="mute">Beträge in anderen Währungen als EUR werden übersprungen. Doppelt importieren ist ausgeschlossen.</p>`)}
  if(IMP.kind==='goodbudget'){const R=IMP.rows.slice(1),H=IMP.rows[0].map(h=>h.toLowerCase()),ei=H.indexOf('envelope'),envs=[...new Set(R.map(r=>(r[ei]||'').split('|')[0].trim()).filter(Boolean))];
@@ -1523,11 +1536,12 @@ async function impGo(){const k=IMP.kind,src=IMP.file,bid='b'+Date.now().toString
   if(!hist){const bal=IMP.rows.find(r=>!dateAny(r[0])&&/total balance|gesamtsaldo|gesamtbilanz|saldo gesamt|gesamt/i.test(r[1]||''))||(()=>{const t=P.map(()=>0);for(const r of rows)P.forEach((p,i)=>t[i]+=numDE(r[5+i])||0);return[0,0,0,0,0,...t]})();
    const net={};P.forEach((p,i)=>{const m=IMP.map[p];if(m)net[m]=(net[m]||0)+(numDE(bal[5+i])||0)});const pos=Object.entries(net).filter(([,v])=>v>.009),neg=Object.entries(net).filter(([,v])=>v<-.009);
    for(const[c,v]of pos)for(const[d,w]of neg){const x=Math.min(v,-w);if(x<.01)continue;n+=bulk('expenses',[['imp-sw-bal-'+fnv(c+d+x+src),{title:'Saldo aus Splitwise',amount:Math.round(x*100)/100,date:ymd(new Date()),paidBy:c,split:'abs',shares:{[d]:Math.round(x*100)/100},imported:'splitwise',batch:bid,by:me,ts:Date.now(),photos:[]}]])}ch.add('expenses')}
-  else for(const r of rows){const cost=numDE(r[3]);if(!(cost>0))continue;const nets={};P.forEach((p,i)=>{const m=IMP.map[p];if(m)nets[m]=(nets[m]||0)+(numDE(r[5+i])||0)});const ids=Object.keys(nets);if(!ids.length)continue;
-   const payer=ids.sort((a,b)=>nets[b]-nets[a])[0],pay=/(payment|zahlung|pago|paiement|pagamento)/i.test(r[2]||''),id='imp-sw-'+fnv(r.join('|'));
+  else{const RI=swIds(rows.filter(r=>numDE(r[3])>0));let ri=0;for(const r of rows){const cost=numDE(r[3]);if(!(cost>0))continue;ri++;const nets={};P.forEach((p,i)=>{const m=IMP.map[p];if(m)nets[m]=(nets[m]||0)+(numDE(r[5+i])||0)});const ids=Object.keys(nets);if(!ids.length)continue;
+   const payer=ids.sort((a,b)=>nets[b]-nets[a])[0],pay=/(payment|zahlung|pago|paiement|pagamento)/i.test(r[2]||''),id=RI[ri-1];
    if(pay){const to=ids.sort((a,b)=>nets[a]-nets[b])[0];n+=bulk('expenses',[[id,{title:'Ausgleich (Splitwise)',settle:true,amount:cost,paidBy:payer,split:to,date:dateAny(r[0]),imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}
    else{const sh={};for(const m of ids)if(m!==payer)sh[m]=Math.round(-nets[m]*100)/100;sh[payer]=Math.round((cost-nets[payer])*100)/100;const cat=S.budgets.find(b=>b.name.toLowerCase()===String(r[2]).toLowerCase())?.id||'';
-    n+=bulk('expenses',[[id,{title:r[1]||'Ausgabe',amount:cost,date:dateAny(r[0]),paidBy:payer,split:'abs',shares:sh,cat,note:r[2]?'Kategorie: '+r[2]:'',imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}}
+    n+=bulk('expenses',[[id,{title:r[1]||'Ausgabe',amount:cost,date:dateAny(r[0]),paidBy:payer,split:'abs',shares:sh,cat,note:r[2]?'Kategorie: '+r[2]:'',imported:'splitwise',by:me,ts:Date.now(),photos:[]}]])}}}
+  if(hist){const del=[...document.querySelectorAll('[data-swstale]:checked')].map(x=>x.dataset.swstale);if(del.length){DATA.expenses={...DATA.expenses};for(const id of del)if(DATA.expenses[id])DATA.expenses[id]={_del:1,_u:Date.now()};n+=0;toast(del.length+' veraltete Splitwise-Einträge entfernt')}}
   ch.add('expenses')}
  if(k==='goodbudget'){const H=IMP.rows[0].map(h=>h.toLowerCase()),c=x=>H.indexOf(x),mk=$('#imp_env')?.checked,inc=$('#imp_inc')?.checked,bud={};
   for(const b of S.budgets)bud[b.name.toLowerCase()]=b.id;
