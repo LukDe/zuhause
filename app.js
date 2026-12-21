@@ -1004,7 +1004,12 @@ async function saveForm(){
  const base=formItem?{...formItem}:{by:me,ts:Date.now()},id=formItem?.id||uid(),col=formCol,after=afterSave,target=priv?'priv:'+col:col,old=formItem?colOf(col,formItem):null;
  if(formPhotos.some(p=>!!p.k!==priv)){toast('Fotos bitte nach dem Umstellen auf privat/gemeinsam neu hinzufügen.');return}
  const fx=formCol==='expenses'?formExtra:null,extra=fx?{vat:fx.vat,items:fx.items,ocr:true}:{};
- closeSheet();toast('Gespeichert');const rec={...base,...o,...extra,photos:formPhotos};await put(target,id,rec);if(col==='budgets')setTimeout(autoSort,200);if(old&&old!==target)await del(old,id);if(fx){formExtra=fx;await learnRule(rec);formExtra=null}if(after)after()}
+ closeSheet();toast('Gespeichert');const rec={...base,...o,...extra,photos:formPhotos};await put(target,id,rec);if(col==='budgets')setTimeout(autoSort,200);if(old&&old!==target)await del(old,id);if(col==='biz'&&priv&&old==='biz')await bizToPriv(id);if(fx){formExtra=fx;await learnRule(rec);formExtra=null}if(after)after()}
+
+// Geschäft wurde privat: seine bisher gemeinsam gespeicherten Ausgaben/Einnahmen mitnehmen
+async function bizToPriv(bid){const mv=(from,to)=>{const L=Object.entries(DATA[from]||{}).filter(([,v])=>!v._del&&v.biz===bid);if(!L.length)return 0;const t=Date.now();
+  DATA[to]={...(DATA[to]||{})};DATA[from]={...DATA[from]};for(const[id,v]of L){const n={...v,_u:t,_by:me};if(to==='priv:expenses'){n.paidBy=me;n.split=me;delete n.shares;delete n.kw}DATA[to][id]=n;DATA[from][id]={_del:1,_u:t}}return L.length};
+ const n=mv('expenses','priv:expenses')+mv('income','priv:pincome');if(!n)return;rebuild();for(const c of ['expenses','priv:expenses','income','priv:pincome'])await save(c);toast(n+' Buchungen sind jetzt privat');render()}
 
 /* ================= Details & Kommentare ================= */
 function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F.push([k,v]);const bz=id=>S.biz.find(b=>b.id===id)?.title;
