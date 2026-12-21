@@ -424,7 +424,7 @@ V.geld=()=>{
  const rows=S.budgets.map(bu=>{const p=potState(bu,m),pc=p.avail>0?Math.min(100,p.spent/p.avail*100):(p.spent?100:0);
   return `<div class="tile" data-open="budgets:${esc(bu.id)}"><b>${bu._priv?'🔒 ':''}${esc(bu.name)}${bu.roll?' <span class="pill">spart an</span>':''}${PERL[bu.per]?` <span class="pill">${money(bu.monthly)}/${PERL[bu.per]}</span>`:''}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)} · ${p.left<0?'<b style="color:var(--coral);display:inline">'+money(-p.left)+' drüber</b>':'noch '+money(p.left)}</span></div>`}).join('');
  const none=hhExp().filter(e=>!e.cat&&inMonth(e.date,m)).reduce((s,e)=>s+num(e.amount),0),plan=S.budgets.reduce((s,b)=>s+potMonthly(b),0);
- return seg+nav+card('Töpfe',(rows?'<div class="grid2">'+rows+'</div>':`<p>Noch keine Töpfe. Leg mit einem Tipp passende Töpfe für euren Haushalt an – Beträge sind Startwerte und jederzeit änderbar.</p><div class="acts"><button class="btn" data-potsug="1">Passende Töpfe anlegen</button></div>`)+(none?`<p class="mute">Ohne Topf: ${money(none)}</p>`:''),rows?' <button class="btn ghost sm" data-potsug="1">Vorschläge</button> <button class="btn ghost sm" data-new="budgets">+ Neu</button>':'')
+ return seg+nav+card('Töpfe',(rows?'<div class="grid2">'+rows+'</div>':`<p>Noch keine Töpfe. Leg mit einem Tipp passende Töpfe für euren Haushalt an – Beträge sind Startwerte und jederzeit änderbar.</p><div class="acts"><button class="btn" data-potsug="1">Passende Töpfe anlegen</button></div>`)+(none?`<p class="mute">Ohne Topf: ${money(none)} <button class="btn ghost sm" data-potauto="1">Automatisch zuordnen</button></p>`:''),rows?' <button class="btn ghost sm" data-potsug="1">Vorschläge</button> <button class="btn ghost sm" data-new="budgets">+ Neu</button>':'')
  +card('Gemeinsame Kasse',`<div class="big"${kb<0?' style="color:var(--coral)"':''}>${money(kb)}</div><p class="mute" style="margin:2px 0 10px">Stand Ende ${esc(label)} · für Geld, das ihr wirklich gemeinsam zurücklegt</p>
   <dl class="facts">${adults().map(a=>{const so=num(a.dep);return `<dt>${esc(a.name)}</dt><dd>${money(depo(a.id))}${so?` von ${money(so)}${depo(a.id)<so?' · <span style="color:var(--coral)">fehlt '+money(so-depo(a.id))+'</span>':' ✓'}`:''}</dd>`}).join('')}</dl>
   <div class="acts"><button class="btn" data-new="income">+ Einzahlung</button></div>`,' <span class="pill">optional</span>')
@@ -1171,7 +1171,7 @@ const SHOPS=[
  {k:'health',re:/\b(apotheke|sanitätshaus|optiker|fielmann)\b/i},
  {k:'eat',re:/\b(restaurant|ristorante|pizzeria|bistro|caf[eé]|bäckerei|backhaus|imbiss|döner|sushi|trattoria|gaststätte)\b/i},
  {k:'move',re:/\b(bvg|deutsche bahn|db fernverkehr|s-bahn|mvg|hvv|flixbus|taxi)\b/i}];
-const KINDW={food:['lebensmittel','essen','einkauf','haushalt'],drug:['drogerie','haushalt','pflege'],pets:['tier','hund','katze'],fuel:['auto','fahrzeug','tank','mobil'],home:['haushalt','wohnen','einrichtung','möbel'],health:['gesundheit','apotheke','arzt'],eat:['ausgehen','restaurant','freizeit','essen'],move:['mobil','fahrt','verkehr','ticket']};
+const KINDW={food:['lebensmittel','nahrung','supermarkt','einkäufe','einkauf','food','grocer','essen & trinken','haushalt'],drug:['drogerie','haushalt','pflege'],pets:['futter','snack','tierbedarf','tier','hund','katze'],fuel:['auto','fahrzeug','tank','mobil'],home:['haushalt','wohnen','einrichtung','möbel'],health:['gesundheit','apotheke','arzt'],eat:['essen gehen','ausgehen','restaurant','imbiss','lieferdienst','essen','freizeit'],move:['mobil','fahrt','verkehr','ticket']};
 const mKey=s=>String(s||'').toLowerCase().replace(/[^a-zäöüß0-9]+/g,' ').trim().split(' ').slice(0,2).join(' ');
 function parseReceipt(text){
  const lines=text.split('\n').map(l=>l.replace(/[|_]+/g,' ').replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
@@ -1190,8 +1190,13 @@ function parseReceipt(text){
  return{merchant,kind:shop?.k||'',total,sure,date,vat,items:items.slice(0,40)}}
 function kontiere(r){const key=mKey(r.merchant),rule=key?S.rules.find(x=>x.key===key):null,o={};
  if(rule){for(const k of['cat','for','veh','biz','split'])if(rule[k])o[k]=rule[k];o._learned=true;return o}
- const W=KINDW[r.kind]||[];const bu=S.budgets.find(b=>W.some(w=>b.name.toLowerCase().includes(w)))||(r.kind==='pets'?S.budgets.find(b=>S.pets.some(p=>b.name.toLowerCase().includes(p.name.toLowerCase()))):null);if(bu)o.cat=bu.id;
+ const W=KINDW[r.kind]||[],nb=b=>b.name.toLowerCase(),okb=b=>r.kind==='food'?!/gehen|restaurant|ausgehen/.test(nb(b)):true;
+ // 1) gleicher Laden-Typ schon einmal von Hand zugeordnet (z. B. Edeka → euer Topf) → denselben Topf nehmen
+ const kr=S.rules.find(x=>x.cat&&S.budgets.some(b=>b.id===x.cat)&&SHOPS.find(sh=>sh.re.test(x.key))?.k===r.kind);if(kr){o.cat=kr.cat}
+ // 2) sonst nach Topf-Namen, wichtigstes Stichwort zuerst
+ const bu=o.cat?null:W.map(w=>S.budgets.find(b=>okb(b)&&nb(b).includes(w))).find(Boolean)||(r.kind==='pets'?S.budgets.find(b=>S.pets.some(p=>b.name.toLowerCase().includes(p.name.toLowerCase()))):null);if(bu)o.cat=bu.id;
  if(r.kind==='pets'&&S.pets.length===1)o.for=S.pets[0].id;
+ if(!o.cat&&r.kind==='pets'){const b=S.budgets.find(b=>/futter|snack/i.test(b.name)&&S.pets.some(p=>nb(b).includes(p.name.toLowerCase())))||S.budgets.find(b=>/futter|tier|hund|katze/i.test(b.name));if(b)o.cat=b.id}
  if(r.kind==='fuel'&&mod('vehicles')&&S.vehicles.length===1)o.veh=S.vehicles[0].id;
  return o}
 function ocrSheet(msg,pc){const p=$('#ocrp');if(p){p.textContent=msg;const b=$('#ocrb');if(b)b.style.width=(pc||0)+'%';return}
@@ -1272,7 +1277,7 @@ const CATW=[[/\bmiete\b|hausverwaltung|wohnungsbau|vonovia|deutsche wohnen|gewob
  [/versicherung|allianz|huk|ergo|axa|devk|generali|signal iduna|barmenia|uelzener|agila|haftpflicht/i,['versicherung']],[/telekom|vodafone|o2|telefonica|1&1|congstar|freenet|pyur|netcologne/i,['handy','internet','telefon','kommunikation']],
  [/kita|kindergarten|schule|hort|musikschule|sportverein/i,['kinder','kita','schule','bildung']],[/netflix|spotify|disney|amazon prime|apple\.com|youtube|dazn|audible/i,['abo','streaming','freizeit','unterhaltung']],
  [/rundfunk|beitragsservice|gez/i,['rundfunk','wohnen','fixkosten']],[/tierarzt|tierklinik|fressnapf|futterhaus|zooplus|hundesteuer/i,['tier','hund','katze']],[/bvg|deutsche bahn|db vertrieb|mvg|hvv|tanken|aral|shell|esso|kfz|werkstatt|atu\b/i,['auto','mobil','fahrzeug','verkehr']]];
-function guessCat(txt){for(const[re,w]of CATW)if(re.test(txt)){const b=S.budgets.find(b=>w.some(x=>b.name.toLowerCase().includes(x)));if(b)return b.id}return ''}
+function guessCat(txt){{const sh=SHOPS.find(x=>x.re.test(String(txt).toLowerCase()));if(sh){const c=kontiere({merchant:'',kind:sh.k}).cat;if(c)return c}}for(const[re,w]of CATW)if(re.test(txt)){const b=S.budgets.find(b=>w.some(x=>b.name.toLowerCase().includes(x)));if(b)return b.id}return ''}
 const memberIn=txt=>adults().find(a=>a.name.length>=3&&new RegExp('\\b'+a.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(txt));
 function suggestTx(t,owner){const key=mKey(t.name||t.memo),rule=S.rules.find(r=>r.key===key),txt=(t.name+' '+t.memo),shared=owner==='konto',o={use:false,why:'',title:t.name||t.memo.slice(0,40)||'Umsatz',cat:'',split:shared?'key':owner,biz:'',veh:'',for:''};
  const who=memberIn(t.name)||memberIn(t.memo);
@@ -1311,13 +1316,13 @@ V.import=()=>{const intro=card('Daten importieren',`<p>Alles wird <b>nur auf die
  const back=`<div class="acts" style="margin-top:0"><button class="btn ghost sm" data-impcancel>‹ Andere Datei</button></div>`;
  if(IMP.kind==='bank'){const S2=IMP.sug,T=IMP.tx,useN=S2.filter(s=>s.use).length,sum=S2.reduce((s,x,i)=>s+(x.use?Math.abs(T[i].amount):0),0);
   return back+card('Kontoauszug ('+esc(IMP.fmt)+')',`<p class="mute">${T.length} Umsätze${T.length>400?' – die ersten 400 werden angezeigt':''}. Vorausgewählt ist, was nach gemeinsamen Ausgaben aussieht. Private Umsätze einfach nicht anhaken – sie werden nirgends gespeichert. Die App merkt sich deine Auswahl pro Empfänger.</p>
-   <div class="form">${mod('accounts')?`<label class="fld"><span>Zu welchem Konto in der App?</span>${selO([['','– keinem (nur Umsätze)'],...S.accounts.filter(a=>!a._priv||PKEY).map(a=>[a.id,(a._priv?'🔒 ':'')+a.title+' · '+nm(a.owner||'alle')]),['new','+ Neues Konto anlegen']],IMP.acc,'data-impacc')}</label>${IMP.acc==='new'?`<label class="fld half"><span>Name des Kontos</span><input class="inl" id="imp_accname" value="${esc(IMP.owner==='konto'?'Gemeinschaftskonto':'Girokonto '+nm(IMP.owner))}"></label>`:''}`:''}
+   <div class="form">${mod('accounts')?`<label class="fld"><span>Zu welchem Konto in der App?</span>${selO([['','– keinem (nur Umsätze)'],...S.accounts.filter(a=>!a._priv||PKEY).map(a=>[a.id,(a._priv?'🔒 ':'')+a.title+' · '+nm(a.owner||'alle')]),['new','+ Neues Konto anlegen']],IMP.acc,'data-impacc')}</label>${IMP.acc==='new'?`<label class="fld half"><span>Name des Kontos</span><input class="inl" id="imp_accname" value="${esc(IMP.owner==='konto'?'Gemeinschaftskonto':'Girokonto '+nm(IMP.owner))}"></label>${PKEY?'<label class="chk"><input type="checkbox" id="imp_accpriv" checked> 🔒 Privates Konto (nur ich sehe Stand und Verlauf)</label>':''}`:''}`:''}
    ${!IMP.acc||IMP.acc==='new'?`<label class="fld half"><span>Wessen Konto?</span>${selO([...A(),['konto','Gemeinsames Konto']],IMP.owner,'data-impowner')}</label>`:''}</div>
    ${IMP.bal?`<p><b>Kontostand laut Auszug: ${money(IMP.bal.amount)}</b>${IMP.bal.date?' (Stand '+esc(fd(IMP.bal.date))+')':''}${IMP.acc?' – wird beim Übernehmen beim Konto eingetragen.':mod('accounts')?' – Konto wählen, dann wird er übernommen.':''}</p>`:''}
    ${IMP.owner==='konto'?'<p class="mute">Gemeinsames Konto: alle Umsätze sind vorausgewählt. Einzahlungen von euch werden der Person zugeordnet.</p>':'<p class="mute">Überweisungen zwischen euch werden als Ausgleich erkannt.</p>'}`)
   +`<div class="card">${S2.map((s,i)=>{const t=T[i];return `<div class="irow${s.use?' on':''}" data-ii="${i}"><label class="ihead"><input type="checkbox" data-iuse${s.use?' checked':''}><span class="t"><b>${esc(s.title)}</b><span class="mute">${esc(fd(t.date))}${t.memo?' · '+esc(t.memo.slice(0,70)):''}${!s.use&&s.why?'<br><i>'+esc(s.why)+'</i>':''}</span></span><b class="amt"${t.amount>0?' style="color:var(--ok)"':''}>${money(t.amount)}</b></label>
-   ${t.amount<0&&s.kind!=='settle'?`<div class="iopts"><input class="inl" data-if="title" value="${esc(s.title)}">${selO([['','Kein Topf'],...S.budgets.map(b=>[b.id,b.name])],s.cat,'data-if="cat"')}${selO([['key','Gemeinsam (Schlüssel)'],...adults().map(a=>[a.id,'Nur '+a.name])],s.split,'data-if="split"')}${mod('biz')&&S.biz.length?selO([['','Haushalt'],...S.biz.map(b=>[b.id,b.title])],s.biz,'data-if="biz"'):''}${s.why?`<span class="pill">${esc(s.why)}</span>`:''}</div>`:s.why?`<div class="iopts"><span class="pill">${esc(s.why)}</span></div>`:''}</div>`}).join('')}</div>
-   <div class="card sticky-imp" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px"><b>${useN} Umsätze · ${money(sum)}</b><button class="btn ghost sm" data-impnone>Keine</button><button class="btn" data-impgo>Übernehmen</button></div>`}
+   ${t.amount<0&&s.kind!=='settle'?`<div class="iopts"><input class="inl" data-if="title" value="${esc(s.title)}">${selO([['','Kein Topf'],...S.budgets.map(b=>[b.id,b.name])],s.cat,'data-if="cat"')}${selO([['key','Gemeinsam (Schlüssel)'],...adults().map(a=>[a.id,'Nur '+a.name]),...(PKEY?[['priv','🔒 Nur ich (privat)']]:[])],s.split,'data-if="split"')}${mod('biz')&&S.biz.length?selO([['','Haushalt'],...S.biz.map(b=>[b.id,b.title])],s.biz,'data-if="biz"'):''}${s.why?`<span class="pill">${esc(s.why)}</span>`:''}</div>`:s.why?`<div class="iopts"><span class="pill">${esc(s.why)}</span></div>`:''}</div>`}).join('')}</div>
+   <div class="card sticky-imp" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px"><b>${useN} Umsätze · ${money(sum)}</b><button class="btn ghost sm" data-impnone>Keine</button>${PKEY&&IMP.owner===me?'<button class="btn ghost sm" data-imprestpriv>Rest privat</button>':''}<button class="btn" data-impgo>Übernehmen</button></div>`}
  if(IMP.kind==='splitwise'){const R=IMP.rows.slice(1).filter(r=>dateAny(r[0])),bal=IMP.rows.find(r=>!dateAny(r[0])&&/total balance|gesamtsaldo|gesamtbilanz|saldo gesamt|gesamt/i.test(r[1]||''));
   return back+card('Splitwise',`<p>${R.length} Einträge gefunden. Wer ist wer?</p>${IMP.persons.map(p=>`<div class="pctrow"><span>${esc(p)}</span>${selO([['','– ignorieren'],...A()],IMP.map[p],`data-impmap="${esc(p)}"`)}</div>`).join('')}
    ${bal?`<p class="mute">Saldo laut Splitwise: ${IMP.persons.map((p,i)=>esc(p)+' '+money(numDE(bal[5+i]))).join(', ')}</p>`:''}
@@ -1338,15 +1343,16 @@ V.import=()=>{const intro=card('Daten importieren',`<p>Alles wird <b>nur auf die
 function bulk(col,items){if(!items.length)return 0;let n=0;DATA[col]={...(DATA[col]||{})};for(const[id,v]of items){if(DATA[col][id]&&!DATA[col][id]._del)continue;DATA[col][id]={...v,...(col==='expenses'&&isKey(v)&&!v.kw?{kw:weights()}:{}),_u:Date.now(),_by:me};n++}return n}
 async function impGo(){const k=IMP.kind,src=IMP.file;let n=0;const ch=new Set();
  if(k==='paket'){const d=IMP.data;IMP=null;return importPaket(d)}
- if(k==='bank'){const rules=[],own=IMP.owner;IMP.tx.slice(0,400).forEach((t,i)=>{const s=IMP.sug[i],key=mKey(t.name||t.memo);
+ if(k==='bank'){const rules=[],own=IMP.owner,accId=IMP.acc&&mod('accounts')?(IMP.acc==='new'?(IMP.newId||(IMP.newId=uid())):IMP.acc):'';IMP.tx.slice(0,400).forEach((t,i)=>{const s=IMP.sug[i],key=mKey(t.name||t.memo);
    if(t.amount<0&&key&&!s.kind&&!s.why.startsWith('schon')&&!/wird schon/.test(s.why))rules.push([key,s]);
-   if(!s.use)return;const id='imp-'+fnv(t.date+t.amount+t.name+t.memo),base={date:t.date,note:t.memo,imported:'bank',by:me,ts:Date.now()};
+   if(!s.use)return;const id='imp-'+fnv(t.date+t.amount+t.name+t.memo),base={date:t.date,note:t.memo,imported:'bank',acc:accId,by:me,ts:Date.now()};
    if(s.kind==='settle'){n+=bulk('expenses',[[id,{...base,title:'Ausgleich',settle:true,amount:Math.abs(t.amount),paidBy:s.from,split:s.to,photos:[]}]]);ch.add('expenses')}
-   else if(t.amount<0){n+=bulk('expenses',[[id,{...base,title:s.title,amount:Math.abs(t.amount),paidBy:own,split:own==='konto'?'key':s.split,cat:s.cat,biz:s.biz,con:s.con||'',photos:[]}]]);ch.add('expenses')}
+   else if(t.amount<0&&s.split==='priv'&&PKEY){n+=bulk('priv:expenses',[[id,{...base,title:s.title,amount:Math.abs(t.amount),paidBy:me,split:me,cat:s.cat,photos:[]}]]);ch.add('priv:expenses')}
+   else if(t.amount<0){n+=bulk('expenses',[[id,{...base,title:s.title,amount:Math.abs(t.amount),paidBy:own,split:own==='konto'?'key':s.split==='priv'?me:s.split,cat:s.cat,biz:s.biz,con:s.con||'',photos:[]}]]);ch.add('expenses')}
    else{n+=bulk('income',[[id,{...base,title:s.title,amount:t.amount,from:s.kind==='dep'?s.from:(own==='konto'?'extern':own),biz:s.biz}]]);ch.add('income')}});
   const seen=new Set();for(const[key,s]of rules){if(seen.has(key))continue;seen.add(key);const ex=S.rules.find(r=>r.key===key),r={key,cat:s.cat||'',split:own==='konto'?(ex?.split||'key'):(s.split||'key'),biz:s.biz||'',for:s.for||'',veh:s.veh||'',imp:own==='konto'?(ex?.imp||'yes'):(s.use?'yes':'no')};
    if(!ex||['cat','split','biz','imp'].some(x=>(ex[x]||'')!==(r[x]||''))){DATA.rules={...(DATA.rules||{}),[ex?.id||uid()]:{...r,_u:Date.now(),_by:me}};ch.add('rules')}}
-  if(IMP.acc&&mod('accounts')){let a=IMP.acc==='new'?null:S.accounts.find(x=>x.id===IMP.acc);const col=a?._priv?'priv:accounts':'accounts',id=a?.id||uid();
+  if(IMP.acc&&mod('accounts')){let a=IMP.acc==='new'?null:S.accounts.find(x=>x.id===IMP.acc);const col=a?._priv||(IMP.acc==='new'&&$('#imp_accpriv')?.checked&&PKEY)?'priv:accounts':'accounts',id=a?.id||accId||uid();
    const nv={...(a||{title:$('#imp_accname')?.value.trim()||'Konto',kind:'Girokonto',owner:own==='konto'?'alle':own,ts:Date.now()}),ibanH:IMP.ibanH||a?.ibanH||''};delete nv.id;delete nv._priv;
    if(IMP.bal&&(!a?.asOf||!IMP.bal.date||IMP.bal.date>=a.asOf)){nv.balance=Math.round(IMP.bal.amount*100)/100;nv.asOf=IMP.bal.date||ymd(new Date());nv.hist=[...(a?.hist||[]),{d:nv.asOf,b:nv.balance}].slice(-24)}
    DATA[col]={...(DATA[col]||{}),[id]:{...nv,_u:Date.now(),_by:me}};ch.add(col)}}
@@ -1448,8 +1454,14 @@ document.addEventListener('click',async e=>{
  if('vpshareok' in d){const c=vsCheck();closeSheet();if(!c)return;toast('Ampel geteilt');await put('vorsorge','teilen-'+me,{kind:'teilen',who:me,at:new Date().toISOString(),lights:Object.fromEntries(c.A.map(a=>[a.k,a.st]))});return}
  if('vpunshare' in d){toast('Nicht mehr geteilt');await del('vorsorge','teilen-'+me);return}
  if('potsug' in d){openPotSug();return}
+ if('potauto' in d){const ch=new Set();let n=0;
+  for(const e of S.expenses){if(e.cat||e.settle||e.biz)continue;const txt=(e.title||'')+' '+(e.note||''),key=mKey(e.title),rule=S.rules.find(r=>r.key===key);let cat=rule?.cat&&S.budgets.some(b=>b.id===rule.cat)?rule.cat:'';
+   if(!cat){const sh=SHOPS.find(x=>x.re.test(txt.toLowerCase()));if(sh)cat=kontiere({merchant:e.title,kind:sh.k}).cat||''}
+   if(!cat)cat=guessCat(txt);if(!cat)continue;const c=e._priv?'priv:expenses':'expenses',{id,_priv,...v}=e;DATA[c]={...(DATA[c]||{}),[id]:{...v,cat,_u:Date.now(),_by:me}};ch.add(c);n++}
+  if(!n){toast('Nichts Passendes gefunden – einzelne Ausgaben antippen und Topf wählen.');return}rebuild();for(const c of ch)await save(c);toast(n+' Ausgaben einem Topf zugeordnet');return}
  if('potgo' in d){let n=0;for(const[i,x]of POTSUG.entries()){if(!$(`[data-potsel="${i}"]`)?.checked)continue;const v=num($(`[data-potamt="${i}"]`)?.value);DATA.budgets={...(DATA.budgets||{}),[uid()]:{name:x.name,monthly:Math.round(v*100)/100,roll:x.roll,note:x.note,_u:Date.now(),_by:me}};n++}
   closeSheet();if(n){rebuild();await save('budgets');toast(n+' Töpfe angelegt')}return}
+ if('imprestpriv' in d&&IMP?.sug){let c=0;IMP.sug.forEach((x,i)=>{const t=IMP.tx[i];if(!x.use&&t&&t.amount<0&&x.kind!=='settle'&&!/schon erfasst|Splitwise|Vertrag|Kreditrate/.test(x.why||'')){x.use=true;x.split='priv';if(!x.cat)x.cat=guessCat((t.name||'')+' '+(t.memo||''));c++}});toast(c+' Umsätze als privat vorgemerkt – nur du siehst sie');render();return}
  if('impnone' in d&&IMP?.sug){IMP.sug.forEach(x=>x.use=false);render();return}
  if('expgo' in d){if(EXP?.txt)download(EXP.name,EXP.txt,'application/json');return}
  if('vksplit' in d){const tot=num($('#vk_tot')?.value);if(!tot){$('#vk_tot')?.focus();return}const w=weights();for(const a of adults()){const i=$('#vk_'+a.id);if(i)i.value=(Math.round(tot*(w[a.id]||0)*100)/100).toFixed(2)}return}
