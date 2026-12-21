@@ -202,13 +202,15 @@ function field(f,v){const id='f_'+f.k,val=v??f.d??'',cls=`fld${f.half?' half':''
  if(f.t==='multi'){const sel=new Set(Array.isArray(v)?v:(f.d||[]));return `<fieldset class="fld" data-k="${f.k}" id="${id}"><span>${esc(f.l)}</span><div class="chips">${f.o.map(([o,l])=>`<label class="chip"><input type="checkbox" value="${esc(o)}"${sel.has(o)?' checked':''}> ${esc(l)}</label>`).join('')}</div></fieldset>`}
  if(f.t==='pct'){const cur=v||{};return `<fieldset class="fld" data-k="${f.k}" id="${id}"><span>${esc(f.l)}</span>${f.o.map(([o,l])=>`<label class="pctrow"><span>${esc(l)}</span><input inputmode="decimal" data-pk="${esc(o)}" value="${esc(cur[o]??'')}"> ${f.unit||'%'}</label>`).join('')}</fieldset>`}
  if(f.t==='care'){const cur=v||{};return f.o.length?`<fieldset class="fld" data-k="${f.k}" id="${id}"><span>${esc(f.l)}</span>${f.o.map(([dep,l])=>`<label class="pctrow"><span>${esc(l)}</span><select data-dep="${esc(dep)}">${f.who.map(([w,wl])=>`<option value="${esc(w)}"${cur[dep]===w?' selected':''}>${esc(wl)}</option>`).join('')}</select></label>`).join('')}</fieldset>`:''}
+ if(f.t==='cats'){const cur=Object.entries(v||{}),opt=sel=>`<option value="">Topf wählen</option>`+S.budgets.map(b=>`<option value="${esc(b.id)}"${b.id===sel?' selected':''}>${esc(b.name)}</option>`).join(''),r=([c,a]=['',''])=>`<div class="cmf catrow"><select data-cc>${opt(c)}</select><input class="inl" style="max-width:110px" inputmode="decimal" data-ca value="${esc(a===''?'':String(a).replace('.',','))}" placeholder="€"></div>`;
+  return S.budgets.length?`<fieldset class="fld" data-k="${f.k}" id="${id}"><span>${esc(f.l)}</span><div class="catrows">${cur.map(r).join('')}</div><template>${r()}</template><button type="button" class="btn ghost sm" data-catadd>+ Weiterer Topf</button><p class="mute" style="margin:4px 0 0;font-size:13px">Der Rest des Betrags bleibt im Topf oben.</p></fieldset>`:''}
  if(f.t==='check')return `<label class="chk" data-k="${f.k}"><input type="checkbox" id="${id}"${v?' checked':''}> ${esc(f.l)}</label>`;
  let inp;if(f.t==='select')inp=`<select id="${id}">${f.o.map(([o,l])=>`<option value="${esc(o)}"${String(val)===String(o)?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
  else if(f.t==='area')inp=`<textarea id="${id}" rows="3">${esc(val)}</textarea>`;
  else if(f.t==='num')inp=`<input id="${id}" inputmode="decimal" value="${esc(val===''?'':String(val).replace('.',','))}">`;
  else inp=`<input id="${id}" type="${f.t||'text'}" value="${esc(val)}"${f.list?` list="${f.list}" autocomplete="off"`:''}>`;
  return `<label class="${cls}" data-k="${f.k}"><span>${esc(f.l)}${f.r?' *':''}</span>${inp}</label>`}
-function readForm(spec){const o={};for(const f of spec){const e=document.getElementById('f_'+f.k);if(!e)continue;o[f.k]=f.t==='multi'?[...e.querySelectorAll('input:checked')].map(x=>x.value):f.t==='pct'?Object.fromEntries([...e.querySelectorAll('[data-pk]')].filter(x=>x.value!=='').map(x=>[x.dataset.pk,num(x.value)])):f.t==='care'?Object.fromEntries([...e.querySelectorAll('[data-dep]')].filter(x=>x.value).map(x=>[x.dataset.dep,x.value])):f.t==='check'?e.checked:f.t==='num'?numIn(e.value):e.value.trim()}return o}
+function readForm(spec){const o={};for(const f of spec){const e=document.getElementById('f_'+f.k);if(!e)continue;o[f.k]=f.t==='multi'?[...e.querySelectorAll('input:checked')].map(x=>x.value):f.t==='pct'?Object.fromEntries([...e.querySelectorAll('[data-pk]')].filter(x=>x.value!=='').map(x=>[x.dataset.pk,num(x.value)])):f.t==='care'?Object.fromEntries([...e.querySelectorAll('[data-dep]')].filter(x=>x.value).map(x=>[x.dataset.dep,x.value])):f.t==='check'?e.checked:f.t==='cats'?(()=>{const c={};for(const r of e.querySelectorAll('.catrow')){const k=r.querySelector('[data-cc]').value,a=num(r.querySelector('[data-ca]').value);if(k&&a)c[k]=Math.round(((c[k]||0)+a)*100)/100}return Object.keys(c).length?c:''})():f.t==='num'?numIn(e.value):e.value.trim()}return o}
 function applyIf(){for(const f of formSpec||[]){const w=$(`#pan [data-k="${f.k}"]`);if(!w)continue;let show=true;
  if(f.if){const e=document.getElementById('f_'+f.if[0]);show=!!e&&(e.type==='checkbox'?(e.checked?'on':'')===f.if[1]:e.value===f.if[1])}if(f.ifin){const e=document.getElementById('f_'+f.ifin[0]);show=!!e&&f.ifin[1].includes(e.value)}if(f.ifn){const e=document.getElementById('f_'+f.ifn[0]);if(e&&e.value===f.ifn[1])show=false}if(f.ifnot){const e=document.getElementById('f_'+f.ifnot);show=!(e&&e.checked)}if(f.ifnot2){const e=document.getElementById('f_'+f.ifnot2);if(e&&e.checked)show=false}w.classList.toggle('hide',!show)}}
 function openSheet(html){$('#pan').innerHTML=html;{const h=$('#pan h2'),x=h?.querySelector('.x');if(h&&x&&$('#pan input:not([type=checkbox]):not([type=file]):not(.secret),#pan textarea')&&!h.querySelector('[data-mic]')){const b=document.createElement('button');b.type='button';b.className='x mic';b.dataset.mic='1';b.setAttribute('aria-label','Sprechen');b.textContent='🎤';h.insertBefore(b,x)}}$('#sheet').classList.remove('hide');document.body.style.overflow='hidden'}
@@ -344,9 +346,12 @@ function openPotSug(){const have=new Set(S.budgets.map(b=>potKey(b.name)));POTSU
  <div class="acts"><button class="btn" data-potgo="1">Ausgewählte anlegen</button><button class="btn ghost" data-close>Abbrechen</button></div>`)}
 const PERF={m:1,w:52/12,'2w':26/12,y:1/12},PERL={w:'Woche','2w':'2 Wochen',y:'Jahr'};
 const potMonthly=bu=>num(bu.monthly)*(PERF[bu.per]||1);
-function potState(bu,m){const lim=potMonthly(bu),E=hhExp(),sp=E.filter(e=>e.cat===bu.id&&inMonth(e.date,m)).reduce((s,e)=>s+num(e.amount),0),inM=S.income.filter(i=>!i.biz&&i.cat===bu.id&&inMonth(i.date,m)).reduce((s,i)=>s+num(i.amount),0);
+// Eine Ausgabe kann mehrere Töpfe bedienen: e.cats = {Topf: Betrag}, der Rest geht an e.cat
+function catParts(e){const a=num(e.amount);if(!e.cats||typeof e.cats!=='object')return[[e.cat||'',a]];const o=[];let t=0;for(const[k,v]of Object.entries(e.cats)){const x=num(v);if(x&&k){o.push([k,x]);t+=x}}const r=Math.round((a-t)*100)/100;if(Math.abs(r)>=.005)o.push([e.cat||'',r]);return o}
+const catAmt=(e,id)=>catParts(e).filter(([k])=>k===id).reduce((s,[,v])=>s+v,0);
+function potState(bu,m){const lim=potMonthly(bu),E=hhExp(),sp=E.filter(e=>inMonth(e.date,m)).reduce((s,e)=>s+catAmt(e,bu.id),0),inM=S.income.filter(i=>!i.biz&&i.cat===bu.id&&inMonth(i.date,m)).reduce((s,i)=>s+num(i.amount),0);
  let carry=0;if(bu.roll){const st=bu.start||ymd(new Date(bu.ts||Date.now())).slice(0,7);let[y,mo]=st.split('-').map(Number);
-  for(let k=0;k<240;k++){const mm=y+'-'+pad(mo);if(mm>=m)break;carry+=lim-E.filter(e=>e.cat===bu.id&&inMonth(e.date,mm)).reduce((s,e)=>s+num(e.amount),0)+S.income.filter(i=>i.cat===bu.id&&inMonth(i.date,mm)).reduce((s,i)=>s+num(i.amount),0);mo++;if(mo>12){mo=1;y++}}}
+  for(let k=0;k<240;k++){const mm=y+'-'+pad(mo);if(mm>=m)break;carry+=lim-E.filter(e=>inMonth(e.date,mm)).reduce((s,e)=>s+catAmt(e,bu.id),0)+S.income.filter(i=>i.cat===bu.id&&inMonth(i.date,mm)).reduce((s,i)=>s+num(i.amount),0);mo++;if(mo>12){mo=1;y++}}}
  const avail=lim+carry+inM;return{spent:sp,avail,left:avail-sp}}
 const dl=list=>list.filter(x=>x.d!=null);
 function deadlines(lim=60){const o=[];
@@ -423,7 +428,7 @@ V.geld=()=>{
  const end=m+'-31',kb=S.income.filter(i=>!i.biz&&String(i.date||'')<=end).reduce((s,i)=>s+num(i.amount),0)-S.expenses.filter(e=>e.paidBy==='konto'&&String(e.date||'')<=end).reduce((s,e)=>s+num(e.amount),0);
  const rows=S.budgets.map(bu=>{const p=potState(bu,m),pc=p.avail>0?Math.min(100,p.spent/p.avail*100):(p.spent?100:0);
   return `<div class="tile" data-open="budgets:${esc(bu.id)}"><b>${bu._priv?'🔒 ':''}${esc(bu.name)}${bu.roll?' <span class="pill">spart an</span>':''}${PERL[bu.per]?` <span class="pill">${money(bu.monthly)}/${PERL[bu.per]}</span>`:''}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)} · ${p.left<0?'<b style="color:var(--coral);display:inline">'+money(-p.left)+' drüber</b>':'noch '+money(p.left)}</span></div>`}).join('');
- const none=hhExp().filter(e=>!e.cat&&inMonth(e.date,m)).reduce((s,e)=>s+num(e.amount),0),plan=S.budgets.reduce((s,b)=>s+potMonthly(b),0);
+ const none=hhExp().filter(e=>inMonth(e.date,m)).reduce((s,e)=>s+catAmt(e,''),0),plan=S.budgets.reduce((s,b)=>s+potMonthly(b),0);
  return seg+nav+card('Töpfe',(rows?'<div class="grid2">'+rows+'</div>':`<p>Noch keine Töpfe. Leg mit einem Tipp passende Töpfe für euren Haushalt an – Beträge sind Startwerte und jederzeit änderbar.</p><div class="acts"><button class="btn" data-potsug="1">Passende Töpfe anlegen</button></div>`)+(none?`<p class="mute">Ohne Topf: ${money(none)} <button class="btn ghost sm" data-potauto="1">Automatisch zuordnen</button></p>`:''),rows?' <button class="btn ghost sm" data-potsug="1">Vorschläge</button> <button class="btn ghost sm" data-new="budgets">+ Neu</button>':'')
  +card('Gemeinsame Kasse',`<div class="big"${kb<0?' style="color:var(--coral)"':''}>${money(kb)}</div><p class="mute" style="margin:2px 0 10px">Stand Ende ${esc(label)} · für Geld, das ihr wirklich gemeinsam zurücklegt</p>
   <dl class="facts">${adults().map(a=>{const so=num(a.dep);return `<dt>${esc(a.name)}</dt><dd>${money(depo(a.id))}${so?` von ${money(so)}${depo(a.id)<so?' · <span style="color:var(--coral)">fehlt '+money(so-depo(a.id))+'</span>':' ✓'}`:''}</dd>`}).join('')}</dl>
@@ -433,7 +438,7 @@ V.geld=()=>{
  +`<button class="btn fab" data-new="budgets">+ Topf</button>`};
 function analysis(m){
  const ex=hhExp().filter(e=>inMonth(e.date,m)),tot=ex.reduce((s,e)=>s+num(e.amount),0),by={},fo={};
- for(const e of ex){const k=S.budgets.find(b=>b.id===e.cat)?.name||'Ohne Topf';by[k]=(by[k]||0)+num(e.amount);if(e.for){fo[e.for]=(fo[e.for]||0)+num(e.amount)}}
+ for(const e of ex){for(const[c,v]of catParts(e)){const k=S.budgets.find(b=>b.id===c)?.name||'Ohne Topf';by[k]=(by[k]||0)+v}if(e.for){fo[e.for]=(fo[e.for]||0)+num(e.amount)}}
  const cats=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...cats.map(c=>c[1]));
  const pr=ex.filter(e=>e.paidBy!=='konto'),paid=k=>pr.filter(e=>e.paidBy===k).reduce((s,e)=>s+num(e.amount),0),sh=k=>pr.reduce((s,e)=>s+num(e.amount)*(shareMap(e)[k]||0),0),dep=k=>S.income.filter(i=>i.from===k&&inMonth(i.date,m)).reduce((s,i)=>s+num(i.amount),0);
  const[y,mo]=m.split('-').map(Number),hist=[];for(let i=5;i>=0;i--){const d=new Date(y,mo-1-i,1),mm=ymd(d).slice(0,7);hist.push([d.toLocaleDateString('de-DE',{month:'short'}),hhExp().filter(e=>inMonth(e.date,mm)).reduce((s,e)=>s+num(e.amount),0),mm===m])}
@@ -865,7 +870,7 @@ const PRIVF=col=>PCOLS.includes(col)?[{k:'priv',l:PKEY?'🔒 Privat – nur ich 
 const SPEC={
  expenses:()=>[{k:'amount',l:'Betrag in €',t:'num',half:1,r:1},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},{k:'title',l:'Wofür?',r:1,list:'dl_t'},
   ...PRIVF('expenses'),{k:'paidBy',l:'Bezahlt von',t:'select',o:[...A(),['konto','Gemeinsame Kasse']],d:me,half:1,ifnot:'priv'},{k:'split',l:'Aufteilung',t:'select',half:1,ifn:['paidBy','konto'],ifnot2:'priv',o:SPLITO(),d:'key'},
-  {k:'shares',l:'Anteile in %',t:'pct',o:A(),if:['split','custom']},...CATF(),{k:'for',l:'Für wen?',t:'select',o:FOR()},
+  {k:'shares',l:'Anteile in %',t:'pct',o:A(),if:['split','custom']},...CATF(),{k:'cats',l:'Auf mehrere Töpfe aufteilen (z. B. Drogerie-Artikel im Supermarkt-Bon)',t:'cats'},{k:'for',l:'Für wen?',t:'select',o:FOR()},
   ...(mod('vehicles')&&S.vehicles.length?[{k:'veh',l:'Fahrzeug',t:'select',o:[['','–'],...S.vehicles.map(v=>[v.id,v.title])]}]:[]),...BIZF(),
   ...(mod('biz')&&S.biz.length?[{k:'reimb',l:'Privat ausgelegt – das Geschäft erstattet',t:'check'}]:[]),{k:'note',l:'Notiz',t:'area'}],
  income:()=>[{k:'title',l:'Was?',d:'Einzahlung',r:1},{k:'amount',l:'Betrag in €',t:'num',half:1,r:1},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},
@@ -930,7 +935,7 @@ async function saveForm(){
 
 /* ================= Details & Kommentare ================= */
 function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F.push([k,v]);const bz=id=>S.biz.find(b=>b.id===id)?.title;
- if(col==='expenses'){add('Betrag',money(it.amount));add('Datum',fd(it.date));add(it.settle?'Von':'Bezahlt von',nm(it.paidBy));if(it.settle)add('An',nm(it.split));else if(it.paidBy!=='konto'){const sm=shareMap(it);add('Aufteilung',Object.entries(sm).map(([k,v])=>nm(k)+' '+Math.round(v*100)+' %').join(', '));add('Topf',S.budgets.find(b=>b.id===it.cat)?.name||'–')}add('Für',nm(it.for));add('Fahrzeug',S.vehicles.find(v=>v.id===it.veh)?.title);add('Geschäft',bz(it.biz));if(it.vat)add('MwSt (erkannt)',Object.entries(it.vat).map(([p,a])=>p+' %: '+money(a)).join(', '));if(it.reimb)add('Auslage',it.reimbDone?'erstattet':'noch offen')}
+ if(col==='expenses'){add('Betrag',money(it.amount));add('Datum',fd(it.date));add(it.settle?'Von':'Bezahlt von',nm(it.paidBy));if(it.settle)add('An',nm(it.split));else if(it.paidBy!=='konto'){const sm=shareMap(it);add('Aufteilung',Object.entries(sm).map(([k,v])=>nm(k)+' '+Math.round(v*100)+' %').join(', '));add('Topf',it.cats?catParts(it).map(([c,v])=>(S.budgets.find(b=>b.id===c)?.name||'Ohne Topf')+' '+money(v)).join(' · '):S.budgets.find(b=>b.id===it.cat)?.name)}add('Für',nm(it.for));add('Fahrzeug',S.vehicles.find(v=>v.id===it.veh)?.title);add('Geschäft',bz(it.biz));if(it.vat)add('MwSt (erkannt)',Object.entries(it.vat).map(([p,a])=>p+' %: '+money(a)).join(', '));if(it.reimb)add('Auslage',it.reimbDone?'erstattet':'noch offen')}
  if(col==='income'){add('Betrag',money(it.amount));add('Datum',fd(it.date));add('Von',nm(it.from));add('Topf',S.budgets.find(b=>b.id===it.cat)?.name);add('Geschäft',bz(it.biz))}
  if(col==='recurring'){add('Art',it.kind==='in'?'Einzahlung':'Ausgabe');add('Betrag',money(it.amount));add('Rhythmus',(IV[it.every]||'monatlich')+' am '+(+it.day||1)+'.');add('Ab',fd(it.start));add(it.kind==='in'?'Von':'Bezahlt von',nm(it.kind==='in'?it.from:it.paidBy));add('Status',it.paused?'pausiert':'aktiv');add('Schon gebucht',S[it.kind==='in'?'income':'expenses'].filter(x=>x.rec===it.id).length+'×')}
  if(col==='budgets'){const p=potState(it,curMonth());add('Pro Monat',money(it.monthly));add('Übertrag',it.roll?'Rest wandert mit':'jeden Monat neu');add('Diesen Monat ausgegeben',money(p.spent));add('Verfügbar',money(p.left))}
@@ -1205,13 +1210,21 @@ async function readBon(file,progress){
  const st={'loading tesseract core':'Lade Erkennung','initializing tesseract':'Starte Erkennung','loading language traineddata':'Lade deutsches Sprachmodell','initializing api':'Starte Erkennung','recognizing text':'Lese Text'};
  const w=await ocrWorker(m=>progress&&progress((st[m.status]||'Arbeite')+' …',Math.round((m.progress||0)*100)));
  progress&&progress('Bereite Foto vor …',5);const img=await prepImg(file);const{data}=await w.recognize(img);return parseReceipt(data.text||'')}
+const ITEMK=[[/hunde|katzen|tierfutter|leckerli|kauknochen|katzenstreu|nassfutter|trockenfutter|kauartikel|dentastix|frolic|pedigree|whiskas|felix|sheba|chappi/i,'pets'],
+ [/shampoo|duschgel|dusch|zahnpasta|zahncreme|zahnbürste|zahnb|deo|toilettenpap|klopapier|toi\.?pap|küchenrolle|kuechenrolle|taschentuch|spülmittel|spuelmittel|geschirr.?tab|spülmasch|waschmittel|weichspüler|reiniger|putz|müllbeutel|muellbeutel|windel|feuchttuch|seife|creme|lotion|rasier|tampon|binden|watte|wattest|abschmink|haarspray|haargel|nagel|kosmetik|schwamm|alufolie|frischhalte|backpapier|gefrierbeutel|batterie/i,'drug'],
+ [/ibuprofen|paracetamol|aspirin|pflaster|vitamin|nasenspray|halstablette|medizin|arznei/i,'health'],
+ [/kerze|glühbirne|gluehbirne|leuchtmittel|blumen|pflanze|blumenerde|grill.?kohle/i,'home']];
+const itemKind=t=>(ITEMK.find(([re])=>re.test(t))||[])[1]||'';
+function splitBon(r,mainCat){if(!r.items?.length||r.total==null)return null;const by={};
+ for(const it of r.items){const k=itemKind(it.t);if(!k||!(it.p>0))continue;const c=kontiere({merchant:'',kind:k}).cat;if(c&&c!==mainCat)by[c]=(by[c]||0)+it.p}
+ const ks=Object.keys(by);if(!ks.length)return null;let t=0;for(const k of ks){by[k]=Math.round(by[k]*100)/100;t+=by[k]}if(t>=r.total-.009)return null;return by}
 async function scanBon(file,pre={}){
  ocrSheet('Lade Erkennung …',0);const up=upload(file);let r;
  try{r=await readBon(file,(m,p)=>ocrSheet(m,p))}catch(e){closeSheet();toast('Belegerkennung hier nicht verfügbar – bitte Betrag selbst eintragen.');const ph=await up;openForm('expenses',null,{...pre});if(ph){formPhotos.push(ph);const b=$('#fph');if(b)b.innerHTML=phHTML(formPhotos,true)}return}
- const k=kontiere(r),v={title:r.merchant||'Einkauf',amount:r.total??'',date:r.date||ymd(new Date()),...k,...pre,note:r.items.length?r.items.map(i=>i.t+' '+money(i.p)).join('\n'):''};
+ const k=kontiere(r),sb=splitBon(r,k.cat||pre.cat||''),v={title:r.merchant||'Einkauf',amount:r.total??'',date:r.date||ymd(new Date()),...k,...pre,...(sb?{cats:sb}:{}),note:r.items.length?r.items.map(i=>i.t+' '+money(i.p)).join('\n'):''};
  if(k._learned&&r.sure&&r.total!=null&&r.merchant){delete v._learned;const id=uid(),after=afterSave;closeSheet();const ph=await up;
   const rec={...v,paidBy:me,split:v.split||'key',vat:Object.keys(r.vat).length?r.vat:null,items:r.items,ocr:true,by:me,ts:Date.now(),photos:ph?[ph]:[]};await put('expenses',id,rec);if(after)await after();
-  toastA(money(r.total)+' · '+r.merchant+' gespeichert','Ändern',()=>openForm('expenses',S.expenses.find(x=>x.id===id)),7000);return 'saved'}
+  toastA(money(r.total)+' · '+r.merchant+(sb?' · auf '+(Object.keys(sb).length+1)+' Töpfe verteilt':'')+' gespeichert','Ändern',()=>openForm('expenses',S.expenses.find(x=>x.id===id)),7000);return 'saved'}
  closeSheet();openForm('expenses',null,v);
  formExtra={merchantKey:mKey(r.merchant),vat:Object.keys(r.vat).length?r.vat:null,items:r.items,ocr:true};
  const info=document.createElement('div');info.className='note';info.innerHTML=`<b>Erkannt:</b> ${esc(r.merchant||'Geschäft unklar')} · ${r.total!=null?money(r.total):'Betrag unklar'} · ${esc(r.date?fd(r.date):'Datum unklar')}${Object.keys(r.vat).length?' · MwSt '+Object.entries(r.vat).map(([p,a])=>p+' %: '+money(a)).join(', '):''}${k._learned?' · Zuordnung gelernt':k.cat?' · Topf vorgeschlagen':''}${!r.sure||r.total==null?'<br><b style="color:var(--coral)">Bitte Betrag prüfen.</b>':' – bitte kurz prüfen.'}`;
@@ -1453,6 +1466,7 @@ document.addEventListener('click',async e=>{
  if('vpshare' in d){const c=vsCheck();if(!c)return;openSheet(`<h2>Ampel teilen?<button class="x" data-close aria-label="Schließen">×</button></h2><p>Die anderen sehen dann nur das:</p><p>${c.A.map(a=>vDot(a.st)+' '+esc(VTN[a.k]||a.k)).join(' &nbsp; ')}</p><p class="mute">Keine Beträge, kein Einkommen, keine Verträge.</p><div class="acts"><button class="btn" data-vpshareok="1">Teilen</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
  if('vpshareok' in d){const c=vsCheck();closeSheet();if(!c)return;toast('Ampel geteilt');await put('vorsorge','teilen-'+me,{kind:'teilen',who:me,at:new Date().toISOString(),lights:Object.fromEntries(c.A.map(a=>[a.k,a.st]))});return}
  if('vpunshare' in d){toast('Nicht mehr geteilt');await del('vorsorge','teilen-'+me);return}
+ if('catadd' in d){const fs=t.closest('fieldset'),tp=fs.querySelector('template');fs.querySelector('.catrows').insertAdjacentHTML('beforeend',tp.innerHTML);return}
  if('potsug' in d){openPotSug();return}
  if('potauto' in d){const ch=new Set();let n=0;
   for(const e of S.expenses){if(e.cat||e.settle||e.biz)continue;const txt=(e.title||'')+' '+(e.note||''),key=mKey(e.title),rule=S.rules.find(r=>r.key===key);let cat=rule?.cat&&S.budgets.some(b=>b.id===rule.cat)?rule.cat:'';
