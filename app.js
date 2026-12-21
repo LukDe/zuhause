@@ -318,7 +318,7 @@ const openChores=()=>S.chores.filter(c=>!c.closed).sort((x,y)=>String(x.due||'9'
 function cNext(c){if(!c.end)return null;const end=pd(c.end);if(isNaN(end))return null;const r=+c.renew||0,t=today();if(r>0)while(end<t)end.setMonth(end.getMonth()+r);const n=new Date(end);n.setDate(n.getDate()-7*(+c.notice||0));return{end,notice:n}}
 const monthly=c=>num(c.cost)/(+c.interval||1);
 const ccount=id=>S.comments.filter(c=>c.on===id).length;
-const EVERY={1:'täglich',2:'alle 2 Tage',3:'alle 3 Tage',7:'wöchentlich',14:'alle 2 Wochen',30:'monatlich',90:'vierteljährlich',365:'jährlich'};
+const EVERY={1:'täglich',2:'alle 2 Tage',3:'alle 3 Tage',7:'wöchentlich',14:'alle 2 Wochen',30:'monatlich',90:'vierteljährlich',180:'halbjährlich',365:'jährlich'};
 const IV={1:'monatlich',3:'vierteljährlich',6:'halbjährlich',12:'jährlich'};
 const PLT={gassi:['🦮','Gassi'],futter:['🥣','Gefüttert'],tierarzt:['🩺','Tierarzt'],gewicht:['⚖️','Gewicht'],training:['🎾','Training'],notiz:['📝','Notiz']};
 const SLOT={frueh:'Frühstück',mittag:'Mittag',abend:'Abend'};
@@ -487,7 +487,7 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('meals')?it('essen','Essensplan','Woche planen, Zutaten auf die Einkaufsliste'):'')
  +(mod('docs')?it('dokumente','Dokumente',`${S.docs.length} abgelegt`):'')
  +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
- +it('notfall','🆘 Notfall','Wichtige Infos & Dokumente, immer offline')
+ +it('notfall','🆘 Notfall','Infos, Dokumente und Krisen-Check, immer offline')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
  +it('haushalt','Haushalt & Einstellungen','Personen, Module, privater Bereich, Sicherheit'))};
 
@@ -1233,9 +1233,34 @@ async function prefetchImportant(){if(prefetching||!navigator.onLine)return;pref
   for(const p of list){const sha=FILES[fpath(p.id)];if(!sha)continue;try{if(!(await idb.get('b:'+sha))){await blob(sha,true);n++}}catch{}}}finally{prefetching=false}
  if(n)idb.set('prefAt',Date.now()).catch(()=>{})}
 try{navigator.storage?.persist?.()}catch{}
+/* ================= Krisen-Check (nach BBK-Ratgeber, BSI/Verbraucherzentrale, Canadian Centre for Cyber Security) ================= */
+const KRISE=[['💧 Vorrat für 10 Tage','BBK: möglichst 10 Tage, mindestens 3',[['wasser','Getränke',()=>(members().filter(m=>!m.left).length*20)+' Liter für euch (2 Liter pro Person und Tag)'],['essen','Haltbares Essen','ohne Kühlung haltbar, am besten Dinge, die ihr ohnehin esst'],['tier','Tierfutter',()=>S.pets.map(p=>p.name).join(', ')+': Futter und Medikamente für 10 Tage','pets'],['medis','Medikamente & Erste Hilfe','persönliche Medikamente für mindestens 10 Tage'],['licht','Licht & Strom','Taschenlampe, Batterien, geladene Powerbank, Batterie- oder Kurbelradio']]],
+ ['💶 Bezahlen','Wenn Karten oder Banking ausfallen',[['bargeld','Bargeld zu Hause','auch kleine Scheine und Münzen'],['zweit','Zweiter Zahlungsweg','zum Beispiel Karten von zwei Banken'],['doppelt','Regel: nicht doppelt überweisen','Hängt eine Zahlung: Betrag und Uhrzeit notieren, erst später den Status prüfen']]],
+ ['👥 Absprachen','Wenn das Telefon nicht geht',[['treff','Treffpunkt und Uhrzeit','wo ihr euch trefft, wenn ihr euch nicht erreicht'],['kontakt','Kontakt außerhalb der Stadt','eine Person, bei der sich alle melden'],['tierplan','Wer holt das Tier?','und wer springt ein, wenn beide nicht heimkommen','pets'],['wort','Codewort gegen Betrug','bei Anrufen mit Geldforderung danach fragen – nur mündlich ausmachen, hier nicht eintragen']]],
+ ['📄 Auf Papier','Ohne Handy lesbar',[['zettel','Notfallzettel ausgedruckt','Knopf unten – Leerstellen von Hand ausfüllen'],['mappe','Dokumentenmappe','Ausweise, Versicherungen, Impfpässe griffbereit'],['pw','Haushalts-Passwort sicher aufbewahrt','ohne das Passwort kann niemand eure Daten wiederherstellen']]],
+ ['🔐 Digital','Daten und Konten',[['backup','Sicherung dieser App','Mehr → Haushalt → Sicherung herunterladen, auf einen Stick oder Rechner legen und einmal testen'],['zweifa','Zwei-Faktor-Anmeldung','für GitHub, E-Mail und Bank; Ersatzcodes auf Papier'],['updates','Automatische Updates','auf allen Handys an'],['karte','Offline-Karte geladen','eure Region in der Karten-App speichern']]]];
+const kItems=()=>KRISE.flatMap(g=>g[2]).filter(x=>!x[3]||(mod(x[3])&&S.pets.length)),kOld=d=>!d||(Date.now()-pd(d).getTime())>183*864e5;
+function kriseCard(){const D=H().krise||{},all=kItems(),ok=all.filter(x=>!kOld(D[x[0]])).length;
+ return card('🧰 Krisen-Check',`<p class="mute" style="margin:0 0 6px">Stromausfall, kein Netz, Karten gehen nicht: ${ok} von ${all.length} Punkten geprüft. Nach 6 Monaten gilt ein Punkt wieder als offen.</p><div class="bar"><i style="width:${Math.round(ok/all.length*100)}%"></i></div>
+ ${KRISE.map(([t,sb,L])=>{const V=L.filter(x=>all.includes(x)),n=V.filter(x=>!kOld(D[x[0]])).length;return `<details style="margin-top:10px" data-kg="${esc(t)}"${sub.kg===t?' open':''}><summary><b>${t}</b> <span class="mute">${n}/${V.length} · ${esc(sb)}</span></summary>${V.map(([k,l,w])=>`<div class="row"><button class="chk-btn${kOld(D[k])?'':' on'}" data-krise="${k}" aria-label="${esc(l)} geprüft"></button><div class="t"><b>${esc(l)}</b><span>${esc(typeof w==='function'?w():w)}${D[k]?' · '+(kOld(D[k])?'zuletzt ':'geprüft ')+esc(fd(D[k])):''}</span></div></div>`).join('')}</details>`}).join('')}
+ <div class="acts"><button class="btn ghost sm" data-kprint>🖨 Notfallzettel drucken</button><button class="btn ghost sm" data-kvorrat>🛒 Vorrat als Einkaufsliste</button>${S.chores.some(c=>c.krise&&!c.closed)?'':'<button class="btn ghost sm" data-kremind>🔔 Halbjährlich erinnern</button>'}</div>
+ <p class="mute" style="font-size:12px;margin:8px 0 0">Grundlage: BBK-Ratgeber „Vorsorgen für Krisen und Katastrophen“, Verbraucherzentrale/BSI, Checkliste des Canadian Centre for Cyber Security.</p>`)}
+// Zettel ohne Beträge, Kontodaten oder Passwörter; Lücken werden von Hand ausgefüllt
+function krisePrint(){let a=document.getElementById('printarea');if(!a){a=document.createElement('div');a.id='printarea';document.body.appendChild(a)}const ln='<span class="ln"></span>',ec=H().emerg||'';
+ a.innerHTML=`<h1>Notfallzettel</h1><p>Stand: ${esc(new Date().toLocaleDateString('de-DE'))}</p>
+ <h2>Notrufe</h2><p>Feuerwehr und Rettungsdienst <b>112</b> · Polizei <b>110</b> · Ärztlicher Bereitschaftsdienst <b>116 117</b> · Karten sperren <b>116 116</b></p>
+ <h2>Wir</h2>${members().filter(m=>!m.left).map(m=>`<p>${esc(m.name)}, Telefon: ${ln}</p>`).join('')}
+ <h2>Absprachen</h2><p>Treffpunkt: ${ln}</p><p>Uhrzeit: ${ln}</p><p>Kontakt außerhalb: ${ln}</p><p>Nachbarn mit Schlüssel: ${ln}</p>
+ ${ec?`<h2>Notfall-Infos</h2><p>${esc(ec).replace(/\n/g,'<br>')}</p>`:''}
+ ${mod('pets')?S.pets.map(p=>`<h2>${esc(p.name)}</h2><p>Tierarzt: ${p.vet?esc(p.vet):ln}</p><p>Telefon: ${p.vetTel?esc(p.vetTel):ln}</p>${p.meds?`<p>Medikamente: ${esc(p.meds)}</p>`:''}<p>Springt ein: ${ln}</p>`).join(''):''}
+ <h2>Anbieter</h2>${S.contracts.filter(c=>!c._priv).slice(0,14).map(c=>`<p>${esc(c.title)}${c.provider?' ('+esc(c.provider)+')':''}, Telefon: ${ln}</p>`).join('')||`<p>Strom: ${ln}</p><p>Internet: ${ln}</p><p>Versicherung: ${ln}</p>`}`;
+ window.print()}
+async function kriseVorrat(){const id=uid(),n=members().filter(m=>!m.left).length,L=['Trinkwasser '+n*20+' Liter','Haltbares Essen für 10 Tage','Brot, Nudeln, Reis (haltbar)','Konserven: Gemüse, Obst, Hülsenfrüchte',...(mod('pets')?S.pets.map(p=>p.name+': Futter für 10 Tage'):[]),'Batterien','Taschenlampe','Powerbank','Erste-Hilfe-Material','Hygieneartikel','Müllbeutel'];
+ await put('lists',id,{title:'Notvorrat',kind:'shop',who:'alle',by:me,ts:Date.now()});DATA.shopping={...(DATA.shopping||{})};for(const t of L)DATA.shopping[uid()]={title:t,list:id,by:me,done:false,_u:Date.now(),_by:me};rebuild();save('shopping');sub.geld='ein';sub.slist=id;location.hash='geld';toast('Liste „Notvorrat“ angelegt – streicht, was schon da ist')}
 V.notfall=()=>{const nd=S.docs.filter(d=>d.emerg),ec=H().emerg||'';
  return `<div class="note">Alles hier ist <b>auch ohne Internet</b> verfügbar – die Dateien liegen verschlüsselt auf diesem Handy.</div>`
  +card('🆘 Notfall-Infos',`<div class="emerg">${ec?esc(ec).replace(/\n/g,'<br>'):'<span class="mute">Noch leer. Unter Mehr → Haushalt eintragen: Notfallkontakte, Hausarzt, Tierarzt, Versicherungsnummern, Allergien, Schlüssel bei Nachbarn …</span>'}</div><p class="mute" style="margin-bottom:0">Notruf 112 · Polizei 110 · Ärztlicher Bereitschaftsdienst 116 117</p>`)
+ +kriseCard()
  +card('Notfall-Dokumente',nd.length?nd.map(x=>`<div class="row" data-open="docs:${esc(x.id)}"><span class="dot dw"></span><div class="t"><b>${esc(x.title)}</b><span>${esc(nm(x.owner)||'')}${x.expires?' · gültig bis '+esc(fd(x.expires)):''}</span></div></div><div class="ph" style="margin:0 0 8px 20px">${phHTML(x.photos||[])}</div>`).join(''):empty('Beim Dokument „📌 Notfall-Dokument“ anhaken – dann erscheint es hier.'))
  +(mod('pets')?S.pets.map(p=>card('🐾 '+esc(p.name),`<dl class="facts">${[['Tierarzt',p.vet],['Telefon',p.vetTel],['Notdienst',p.emergency],['Medikamente',p.meds],['Chip',p.chip],['Versicherung',p.ins]].filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')||'<dd class="mute">Steckbrief unter Haustiere ausfüllen.</dd>'}</dl>`)).join(''):'')};
 
@@ -1451,6 +1476,8 @@ const potPriv=id=>!!S.budgets.find(b=>b.id===id)?._priv;
 // Regel für einen Händler lernen (privat bleibt privat)
 async function learnKey(key,cat,pv){if(!key)return;pv=pv&&!!PKEY;const ex=S.rules.find(x=>x.key===key&&!!x._priv===pv);if(ex&&ex.cat===cat)return;await put(pv?'priv:rules':'rules',ex?.id||uid(),{...(ex||{key,split:pv?me:'key',imp:'yes'}),cat})}
 // Früher gemeinsam gespeicherte Regeln zu privaten Töpfen/Buchungen in den privaten Bereich holen
+// Wechsel privat/gemeinsam: alte Regel der anderen Seite löschen, neue lernen
+async function learnCross(key,cat,pv){if(!key)return;const o=S.rules.find(r=>r.key===key&&!!r._priv!==pv);if(o)await del(o._priv?'priv:rules':'rules',o.id);await learnKey(key,cat,pv)}
 async function rulesToPriv(){if(!PKEY)return;const L=Object.entries(DATA.rules||{}).filter(([,r])=>!r._del&&(potPriv(r.cat)||r.split==='priv'));if(!L.length)return;const t=Date.now();DATA['priv:rules']={...(DATA['priv:rules']||{})};DATA.rules={...DATA.rules};for(const[id,r]of L){DATA['priv:rules'][id]={...r,_u:t,_by:me};DATA.rules[id]={_del:1,_u:t}}rebuild();await save('rules');await save('priv:rules')}
 
 /* ================= Import: Kontoauszüge (CSV/CAMT), Splitwise, Goodbudget, Kalender (.ics) – alles lokal ================= */
@@ -1785,6 +1812,10 @@ document.addEventListener('click',async e=>{
   else{const x=S.expenses.find(y=>y.id===d.refund);if(!x)return;pre={refund:true,cat:bu?.id||x.cat||'',priv:!!x._priv,title:'Erstattung: '+x.title,date:ymd(new Date()),paidBy:x.paidBy,split:x.split,biz:x.biz||'',note:'zu '+x.title+' vom '+fd(x.date)}}
   closeSheet();setTimeout(()=>openForm('expenses',null,pre),120);return}
  if('copyamt' in d){try{await navigator.clipboard.writeText(d.copyamt);toast(d.copyamt+' € kopiert – jetzt in Wero oder der Banking-App einfügen')}catch{toast(d.copyamt+' €')}return}
+ if('krise' in d){const K={...(H().krise||{})};if(kOld(K[d.krise]))K[d.krise]=ymd(new Date());else delete K[d.krise];sub.kg=t.closest('[data-kg]')?.dataset.kg||'';await put('meta','household',{...S.hh,krise:K});return}
+ if('kprint' in d){krisePrint();return}
+ if('kvorrat' in d){const L=S.lists.find(l=>l.kind==='shop'&&l.title==='Notvorrat');if(L){sub.geld='ein';sub.slist=L.id;location.hash='geld'}else await kriseVorrat();return}
+ if('kremind' in d){const x=today();x.setDate(x.getDate()+180);await put('chores',uid(),{title:'Krisen-Check und Vorrat prüfen',who:'alle',every:180,due:ymd(x),krise:1,by:me,ts:Date.now()});toast('Nächste Erinnerung: '+fd(ymd(x)));return}
  if('cw4' in d){sub.cw4=!sub.cw4;render();return}
  if('lsub' in d){sub.list='';if(location.hash!=='#listen')location.hash='listen';else render();return}
  if('golist' in d){sub.list=d.golist;sub.keepList=1;if(location.hash!=='#listen')location.hash='listen';else render();return}
@@ -1913,10 +1944,10 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-pmv],[data-pacc]')&&detail?.col==='budgets'){const id=el.dataset.pmv||el.dataset.pacc,e=S.expenses.find(x=>x.id===id);if(!e)return;const c=colOf('expenses',e),n={...e};delete n.id;delete n._priv;
   if(el.dataset.pmv&&potPriv(el.value)!==!!e._priv){const to=el.value,toPriv=potPriv(to);
    if(!toPriv){const amt=Math.abs(num(e.amount)),d0=pd(e.date).getTime(),dup=S.expenses.find(x=>!x._priv&&!x.settle&&Math.abs(Math.abs(num(x.amount))-amt)<.01&&Math.abs(pd(x.date).getTime()-d0)<=4*864e5);
-    if(dup&&confirm('„'+dup.title+'“ ('+money(dup.amount)+', '+fd(dup.date)+', bezahlt von '+nm(dup.paidBy)+') steht schon als gemeinsame Ausgabe drin – vermutlich aus Splitwise.\n\nOK = damit verknüpfen (keine doppelte Buchung)\nAbbrechen = als neue gemeinsame Ausgabe anlegen')){await put('expenses',dup.id,{...S.expenses.find(x=>x.id===dup.id),acc:e.acc||dup.acc||'',cat:to});await del('priv:expenses',id);toast('Verknüpft mit der gemeinsamen Ausgabe');openDetail('budgets',detail.id);return}
+    if(dup&&confirm('„'+dup.title+'“ ('+money(dup.amount)+', '+fd(dup.date)+', bezahlt von '+nm(dup.paidBy)+') steht schon als gemeinsame Ausgabe drin – vermutlich aus Splitwise.\n\nOK = damit verknüpfen (keine doppelte Buchung)\nAbbrechen = als neue gemeinsame Ausgabe anlegen')){await put('expenses',dup.id,{...S.expenses.find(x=>x.id===dup.id),acc:e.acc||dup.acc||'',cat:to});await del('priv:expenses',id);await learnCross(mKey(e.title||e.note),to,false);toast('Verknüpft mit der gemeinsamen Ausgabe');openDetail('budgets',detail.id);return}
     if(!confirm('„'+e.title+'“ wird eine gemeinsame Ausgabe: von dir bezahlt, nach eurem Schlüssel geteilt. Alle im Haushalt sehen sie dann. Weiter?')){openDetail('budgets',detail.id);return}
-    const n2={...n,cat:to,paidBy:me,split:'key'};delete n2.cats;await put('expenses',id,n2);await del('priv:expenses',id);toast('Jetzt gemeinsam');openDetail('budgets',detail.id);return}
-   const n2={...n,cat:to,paidBy:me,split:me};delete n2.cats;delete n2.kw;await put('priv:expenses',id,n2);await del('expenses',id);toast('Jetzt privat');openDetail('budgets',detail.id);return}
+    const n2={...n,cat:to,paidBy:me,split:'key'};delete n2.cats;await put('expenses',id,n2);await del('priv:expenses',id);await learnCross(mKey(e.title||e.note),to,false);toast('Jetzt gemeinsam');openDetail('budgets',detail.id);return}
+   const n2={...n,cat:to,paidBy:me,split:me};delete n2.cats;delete n2.kw;await put('priv:expenses',id,n2);await del('expenses',id);await learnCross(mKey(e.title||e.note),to,true);toast('Jetzt privat');openDetail('budgets',detail.id);return}
   if(el.dataset.pmv){const from=detail.id,to=el.value;if(n.cats&&Object.keys(n.cats).length>1){const cs={...n.cats};cs[to]=Math.round(((num(cs[to])||0)+num(cs[from]))*100)/100;delete cs[from];n.cats=cs;n.cat=Object.keys(cs)[0]}else{n.cat=to;delete n.cats}
    await put(c,id,n);await learnKey(mKey(e.title||e.note),to,!!e._priv);toast('Verschoben nach „'+(S.budgets.find(b=>b.id===to)?.name||'')+'“')}
   else{if(el.value==='+new'){closeSheet();setTimeout(()=>openForm('accounts',null,{title:'PayPal',kind:'PayPal / Online-Konto',priv:!!e._priv}),120);return}n.acc=el.value;await put(c,id,n);toast('Konto geändert')}

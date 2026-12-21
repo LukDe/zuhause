@@ -165,6 +165,10 @@ Mehr → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: ers
 - Private Erinnerungen kommen ohne Inhalt („Private Erinnerung“).
 - Jede Person wählt selbst: Chat, Aufgaben, Listen, Morgenübersicht.
 
+## Krisen-Check
+
+Mehr → Notfall: Vorrat, Bezahlen, Absprachen, Papier und Digitales zum Abhaken; Punkte gelten nach 6 Monaten wieder als offen. Dazu ein druckbarer Notfallzettel (ohne Beträge und Passwörter) und der Vorrat als Einkaufsliste. Grundlage: BBK-Ratgeber, Verbraucherzentrale/BSI und die Checkliste des Canadian Centre for Cyber Security.
+
 ## Sicherung
 
 Mehr → Haushalt → „Sicherung herunterladen“ speichert alle gemeinsamen Einträge als verschlüsselte Datei. Das Export-Passwort wird dabei einmal angezeigt – gut aufheben. Öffnen lässt sie sich über „Daten importieren“. Zusätzlich bleibt jede Änderung als Version im Daten-Repo erhalten (Git-Historie, verschlüsselt).
