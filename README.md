@@ -142,6 +142,16 @@ Alles wird nur auf dem Handy gelesen. Die Datei selbst wird nicht gespeichert, n
 
 Doppelt importieren ist ausgeschlossen, die App erkennt bereits übernommene Einträge.
 
+## Geschäfte & Selbstständigkeit
+
+Unter Mehr → Haushalt das Modul „Geschäfte“ einschalten und beliebig viele Geschäfte anlegen (Laden, Praxis, Verein, Vermietung …). Ein Geschäft kann gemeinsam oder 🔒 privat sein – private Geschäfte und ihre Umsätze sieht nur, wer sie angelegt hat.
+
+- Beim Kontoauszug erkennt die App Umsätze am Namen des Geschäfts oder an eigenen Stichwörtern. Sonst bei einer Zeile „🏢 Geschäft“ tippen.
+- Geschäftsumsätze laufen nicht in die Haushaltsabrechnung, nicht in die Töpfe und nicht in „Mein Bereich“.
+- Pro Geschäft: Ergebnis im Monat und im Jahr, Kategorien, offene Auslagen und ein CSV-Export (z. B. für die Steuerberatung).
+
+Beim Import werden Unterkonten (Pockets, Spaces, Tagesgeld) und Umbuchungen aufs eigene Konto als „interne Umbuchung“ erkannt und nicht als Ausgabe gezählt. Die Kategorie-Spalte der Bank hilft beim Einsortieren in die Töpfe.
+
 ## Sicherung
 
 Mehr → Haushalt → „Sicherung herunterladen“ speichert alle gemeinsamen Einträge als verschlüsselte Datei. Das Export-Passwort wird dabei einmal angezeigt – gut aufheben. Öffnen lässt sie sich über „Daten importieren“. Zusätzlich bleibt jede Änderung als Version im Daten-Repo erhalten (Git-Historie, verschlüsselt).
