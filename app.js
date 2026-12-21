@@ -240,7 +240,7 @@ function shareMap(e){const s=e.split||e.share||'key';if((s==='key'||s==='h')&&e.
 function nets(){const n={};members().filter(m=>m.kind!=='child').forEach(m=>n[m.id]=0);
  for(const e of S.expenses){if(e._priv||e.paidBy==='konto'||(e.biz&&!e.settle)||vkIn(e))continue;const a=num(e.amount);if(memberById(e.paidBy))n[e.paidBy]=(n[e.paidBy]||0)+a;const sm=e.settle?{[e.split]:1}:shareMap(e);for(const k in sm)n[k]=(n[k]||0)-a*sm[k]}
  if(vkAny()){const v=vkState();for(const k in v.per)n[k]=(n[k]||0)+v.per[k].s}
- for(const k in n)n[k]=Math.sign(n[k])*Math.round(Math.abs(n[k])*100+1e-7)/100;return n}
+ for(const k in n)n[k]=Math.abs(n[k])<.0051?0:Math.sign(n[k])*Math.round(Math.abs(n[k])*100+1e-7)/100;return n}
 // ---- Virtuelle Kasse: Monatsbeiträge pro Person, kein echtes Konto ----
 const vkP=()=>S.hh?.vk?.periods||[];
 const vkAny=()=>vkP().length>0;
