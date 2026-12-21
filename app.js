@@ -1136,7 +1136,7 @@ async function learnRule(e){if(!e||!formExtra?.merchantKey)return;const key=form
 /* ================= Import: Kontoauszüge (CSV/CAMT), Splitwise, Goodbudget, Kalender (.ics) – alles lokal ================= */
 let IMP=null;
 const fnv=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
-async function readText(file){const b=new Uint8Array(await file.arrayBuffer());try{return new TextDecoder('utf-8',{fatal:true}).decode(b).replace(/^\uFEFF/,'')}catch{return new TextDecoder('windows-1252').decode(b)}}
+async function readText(file){const b=new Uint8Array(await file.arrayBuffer());if(b[0]===0xFF&&b[1]===0xFE)return new TextDecoder('utf-16le').decode(b).replace(/^\uFEFF/,'');if(b[0]===0xFE&&b[1]===0xFF)return new TextDecoder('utf-16be').decode(b).replace(/^\uFEFF/,'');try{return new TextDecoder('utf-8',{fatal:true}).decode(b).replace(/^\uFEFF/,'')}catch{return new TextDecoder('windows-1252').decode(b)}}
 function csvParse(text){const first=text.split(/\r?\n/).slice(0,15).join('\n'),cnt=c=>(first.match(new RegExp('\\'+c,'g'))||[]).length,del=[';',',','\t'].sort((a,b)=>cnt(b)-cnt(a))[0];
  const rows=[];let row=[],f='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===del){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}
  if(f||row.length){row.push(f);rows.push(row)}return rows.map(r=>r.map(x=>x.trim())).filter(r=>r.some(x=>x))}
@@ -1152,7 +1152,7 @@ function detectImport(name,text){const low=name.toLowerCase();
  const rows=csvParse(text);if(!rows.length)return null;const H=rows[0].map(h=>h.toLowerCase());
  // Splitwise: Kopfzeile in jeder App-Sprache, auch wenn Titelzeilen davor stehen
  {const isCur=h=>/^(currency|währung|waehrung|moneda|valuta|devise|moeda)$/.test(h),isCost=h=>/^(cost|kosten|betrag|preis|importe|costo|coût|cout|custo)$/.test(h),isDate=h=>/^(date|datum|fecha|data)$/.test(h);
-  const hi=rows.slice(0,10).findIndex(r=>{const l=r.map(x=>x.trim().toLowerCase());return isDate(l[0])&&l.some(isCost)&&l.some(isCur)});
+  const hi=rows.slice(0,10).findIndex(r=>{const l=r.map(x=>x.trim().toLowerCase());return l.some(isDate)&&l.some(isCost)&&l.some(isCur)&&l.length>=5});
   if(hi>-1){const l=rows[hi].map(x=>x.trim().toLowerCase()),ci=l.findIndex(isCur),R=rows.slice(hi);R[0]=R[0].map(x=>x.trim());return{kind:'splitwise',rows:R,persons:R[0].slice(ci+1).filter(Boolean)}}}
  if(H.includes('envelope')&&H.includes('amount')&&H.includes('name'))return{kind:'goodbudget',rows};
  const tx=bankCsv(rows);return tx&&tx.length?{kind:'bank',fmt:'CSV',tx,acct:tx.acct,bal:tx.bal}:null}
@@ -1205,7 +1205,7 @@ function suggestTx(t,owner){const key=mKey(t.name||t.memo),rule=S.rules.find(r=>
  return o}
 function accOwner(a){return !a?null:a._priv?me:(a.owner&&a.owner!=='alle'?a.owner:'konto')}
 function impStart(file){readText(file).then(text=>{const d=detectImport(file.name,text);
- if(!d){toast('Dieses Format kenne ich nicht. Bitte CSV, CAMT (XML) oder .ics verwenden.');return}
+ if(!d){const head=text.split(/\r?\n/).filter(l=>l.trim()).slice(0,1).join('').slice(0,160);openSheet(`<h2>Format nicht erkannt<button class="x" data-close aria-label="Schließen">×</button></h2><p>Unterstützt: Kontoauszüge als CSV oder CAMT (XML), Splitwise- und Goodbudget-CSV, Kalender (.ics) und Pakete aus dieser App.</p><p class="mute">Erste Zeile der Datei (nur Spaltennamen):</p><p><code style="word-break:break-all">${esc(head||'(leer)')}</code></p><p class="mute">Datei: ${esc(file.name)} · ${Math.round(file.size/1024)} KB</p>`);return}
  if(d.kind==='enc'){IMP=null;EXP={enc:d.data,file:file.name};openSheet(`<h2>Verschlüsselte Datei<button class="x" data-close aria-label="Schließen">×</button></h2><p>Bitte das Export-Passwort eingeben, das beim Speichern angezeigt wurde.</p><form id="expopenf" class="cmf"><input id="exp_pw" class="inl" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-…"><button class="btn">Öffnen</button></form>`);return}
  IMP={...d,file:file.name,owner:me,acc:''};
  if(d.kind==='bank'){const h=d.acct?fnv('iban:'+d.acct):'',a=h&&S.accounts.find(x=>x.ibanH===h);IMP.ibanH=h;if(a){IMP.acc=a.id;IMP.owner=accOwner(a)}IMP.sug=d.tx.slice(0,400).map(t=>suggestTx(t,IMP.owner))}
