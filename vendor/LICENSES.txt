@@ -1,0 +1,3 @@
+qrcode.min.js: qrcode-generator 2.0.4, Kazuhiko Arase, MIT License
+jsqr.min.js: jsQR 1.4.0, Cosmo Wolfe, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+argon2.umd.min.js: siehe hash-wasm-LICENSE

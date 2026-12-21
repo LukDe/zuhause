@@ -1,7 +1,7 @@
 // Offline-Hülle der App + Hintergrund-Aktualisierung.
 // Daten von api.github.com werden hier nie im Klartext gespeichert – nur die verschlüsselten Dateien.
-const C='zuhause-v43';
-const CORE=['./','index.html','app.js','manifest.webmanifest','vendor/argon2.umd.min.js',
+const C='zuhause-v44';
+const CORE=['./','index.html','app.js','manifest.webmanifest','vendor/argon2.umd.min.js','notfall.html','notfall.js','notfall.webmanifest','vendor/qrcode.min.js','vendor/jsqr.min.js',
  'fonts/poppins-latin-400-normal.woff2','fonts/poppins-latin-600-normal.woff2','fonts/poppins-latin-700-normal.woff2','fonts/lilita-one-latin-400-normal.woff2',
  'icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
 // Belegerkennung (ca. 9 MB) – damit Bons auch ohne Internet gelesen werden können
@@ -12,7 +12,11 @@ self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.me
  const big=u.pathname.includes('/vendor/');
  // Große Dateien: erst Cache (ändern sich nie), sonst erst Netz (damit Updates sofort ankommen), Fallback Cache
  e.respondWith(big?caches.match(e.request).then(r=>r||fetch(e.request).then(n=>{const cp=n.clone();caches.open(C).then(c=>c.put(e.request,cp));return n}))
-  :fetch(e.request).then(r=>{const cp=r.clone();caches.open(C).then(c=>c.put(e.request,cp));return r}).catch(()=>caches.match(e.request,{ignoreSearch:true}).then(r=>r||caches.match('index.html'))))});
+  :net(e.request))});
+// Netz zuerst; antwortet es nicht binnen 3 Sekunden (schlechtes Netz im Notfall), sofort die gespeicherte Fassung
+async function net(q){const old=()=>caches.match(q,{ignoreSearch:true}).then(r=>r||(q.mode==='navigate'?caches.match('index.html'):undefined));
+ const n=fetch(q).then(r=>{if(r.ok){const cp=r.clone();caches.open(C).then(c=>c.put(q,cp))}return r});
+ try{const r=await Promise.race([n,new Promise((_,x)=>setTimeout(()=>x(0),3000))]);if(r.ok)return r;return (await old())||r}catch{return (await old())||n}}
 
 /* ---- Hintergrund: App-Dateien und verschlüsselte Daten auffrischen (Android/Chrome, wenn installiert) ---- */
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('zuhause',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});

@@ -88,7 +88,7 @@ function rebuild(){
  for(const c of COLS){S[c]=Object.entries(DATA[c]||{}).filter(([,v])=>!v._del).map(([id,v])=>({...v,id}));
   if(PCOLS.includes(c))S[c]=S[c].concat(Object.entries(DATA['priv:'+c]||{}).filter(([,v])=>!v._del).map(([id,v])=>({...v,id,_priv:true})))}
  const m=DATA.meta||{};S.hh=m.household&&!m.household._del?m.household:null;
- mapWork();S.events=S.events.concat(WORK);
+ mapWork();S.events=S.events.concat(WORK);nfSync();
  if(detail){const b=$('#cms');if(b)b.innerHTML=cmHTML(detail.id)}
  render();
  if(loaded&&lastSync&&KEY&&S.hh&&me&&!booking){booking=true;setTimeout(()=>{booking=false;bookAuto();ensureWorkKey()},300)}}
@@ -487,7 +487,7 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('meals')?it('essen','Essensplan','Woche planen, Zutaten auf die Einkaufsliste'):'')
  +(mod('docs')?it('dokumente','Dokumente',`${S.docs.length} abgelegt`):'')
  +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
- +it('notfall','🆘 Notfall','Infos, Dokumente und Krisen-Check, immer offline')
+ +it('notfall','🆘 Notfall','Notfallmodus, Absprachen, Dokumente und Krisen-Check')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
  +it('haushalt','Haushalt & Einstellungen','Personen, Module, privater Bereich, Sicherheit'))};
 
@@ -853,7 +853,7 @@ function lockHTML(){return (GENPW?`<div class="card"><h2>Haushalts-Passwort noti
  <div class="acts"><button class="btn ghost" data-lock="pin">Mit PIN sperren</button></div>
  <p style="margin-top:18px"><button class="btn ghost sm" data-lock="plain">Ohne Sperre (nicht empfohlen)</button></p>
  <p id="lk_msg" style="color:var(--coral);font-weight:600"></p></div>`}
-function unlockHTML(){const p=VAULT?.mode==='prf';return `<div class="card"><h2>Entsperren</h2>
+function unlockHTML(){const p=VAULT?.mode==='prf';return `<div class="card"><p style="margin:0 0 12px"><a class="btn ghost sm" href="notfall.html">🚨 Notfallmodus</a></p><h2>Entsperren</h2>
  ${p?'<div class="acts"><button class="btn" data-unlock="prf">Mit Face ID / Fingerabdruck öffnen</button></div>':`<div class="form"><label class="fld"><span>PIN</span><input id="ul_pin" type="password" inputmode="numeric" autocomplete="current-password"></label></div><div class="acts"><button class="btn" data-unlock="pin">Öffnen</button></div>`}
  <p id="ul_msg" style="color:var(--coral);font-weight:600"></p>
  <p class="mute" style="margin-top:20px">Zugang verloren? <button class="btn ghost sm" data-reset>Gerät zurücksetzen</button> – danach mit Zugangsschlüssel und Haushalts-Passwort neu verbinden. Eure Daten bleiben erhalten.</p></div>`}
@@ -1233,12 +1233,21 @@ async function prefetchImportant(){if(prefetching||!navigator.onLine)return;pref
   for(const p of list){const sha=FILES[fpath(p.id)];if(!sha)continue;try{if(!(await idb.get('b:'+sha))){await blob(sha,true);n++}}catch{}}}finally{prefetching=false}
  if(n)idb.set('prefAt',Date.now()).catch(()=>{})}
 try{navigator.storage?.persist?.()}catch{}
+/* ================= Notfallmodus: eigene Seite (notfall.html), läuft ohne Internet und ohne Entsperren ================= */
+const NFS=()=>{try{return JSON.parse(localStorage.getItem('nf')||'null')||{}}catch{return {}}},nfPut=o=>{try{localStorage.setItem('nf',JSON.stringify({...NFS(),...o}));return true}catch{return false}};
+// Nur diese Angaben kommen (unverschlüsselt, nur auf diesem Gerät) in den Notfallmodus – erst nach ausdrücklichem Einschalten
+function nfPlan(){const n=H().nplan||{};return {treff:n.treff||'',zeit:n.zeit||'',kontakt:n.kontakt||'',emerg:H().emerg||'',ppl:members().filter(m=>!m.left&&m.id!==me).map(m=>({n:m.name,tel:(n.tel||{})[m.id]||''})),pets:mod('pets')?S.pets.map(p=>({n:p.name,x:[p.vet&&'Tierarzt: '+p.vet,p.vetTel,p.meds&&'Medikamente: '+p.meds,p.chip&&'Chip: '+p.chip].filter(Boolean).join(' · ')})).filter(p=>p.x):[]}}
+let nfSig='';function nfSync(){try{if(localStorage.getItem('nfready')!=='1'||!S.hh||!me)return;const pl=nfPlan(),g=JSON.stringify(pl);if(g===nfSig)return;nfSig=g;nfPut({plan:pl})}catch{}}
+function nfCard(){const n=H().nplan||{},rdy=localStorage.getItem('nfready')==='1';
+ return card('🚨 Notfallmodus',`<p>Dunkler, einfacher Bildschirm mit Notrufen, Anleitungen, euren Absprachen, Notfallgruppe und Funk von Handy zu Handy. Läuft ohne Internet und ohne Entsperren.</p><div class="acts"><button class="btn" data-nfon>Notfallmodus starten</button><button class="btn ghost" data-nfon="tell">Starten und alle informieren</button></div>
+ <label class="chk" style="margin-top:10px"><input type="checkbox" data-nfready${rdy?' checked':''}> Absprachen, Telefonnummern und Notfall-Infos dort anzeigen. Sie sind dann auf diesem Handy ohne PIN lesbar.</label>`)
+ +card('Unsere Absprachen',`<div class="form">${[['treff','Treffpunkt, wenn nichts mehr geht'],['zeit','Uhrzeit, zum Beispiel 12 und 18 Uhr'],['kontakt','Kontakt außerhalb (Name, Nummer)']].map(([k,l])=>`<label class="fld"><span>${l}</span><input data-np="${k}" value="${esc(n[k]||'')}"></label>`).join('')}${members().filter(m=>!m.left).map(m=>`<label class="fld half"><span>Telefon ${esc(m.name)}</span><input data-np="tel:${esc(m.id)}" inputmode="tel" value="${esc((n.tel||{})[m.id]||'')}"></label>`).join('')}</div><p class="mute" style="font-size:13px;margin:8px 0 0">Wird gespeichert, sobald du ein Feld verlässt.</p>`)}
 /* ================= Krisen-Check (nach BBK-Ratgeber, BSI/Verbraucherzentrale, Canadian Centre for Cyber Security) ================= */
 const KRISE=[['💧 Vorrat für 10 Tage','BBK: möglichst 10 Tage, mindestens 3',[['wasser','Getränke',()=>(members().filter(m=>!m.left).length*20)+' Liter für euch (2 Liter pro Person und Tag)'],['essen','Haltbares Essen','ohne Kühlung haltbar, am besten Dinge, die ihr ohnehin esst'],['tier','Tierfutter',()=>S.pets.map(p=>p.name).join(', ')+': Futter und Medikamente für 10 Tage','pets'],['medis','Medikamente & Erste Hilfe','persönliche Medikamente für mindestens 10 Tage'],['licht','Licht & Strom','Taschenlampe, Batterien, geladene Powerbank, Batterie- oder Kurbelradio']]],
  ['💶 Bezahlen','Wenn Karten oder Banking ausfallen',[['bargeld','Bargeld zu Hause','auch kleine Scheine und Münzen'],['zweit','Zweiter Zahlungsweg','zum Beispiel Karten von zwei Banken'],['doppelt','Regel: nicht doppelt überweisen','Hängt eine Zahlung: Betrag und Uhrzeit notieren, erst später den Status prüfen']]],
  ['👥 Absprachen','Wenn das Telefon nicht geht',[['treff','Treffpunkt und Uhrzeit','wo ihr euch trefft, wenn ihr euch nicht erreicht'],['kontakt','Kontakt außerhalb der Stadt','eine Person, bei der sich alle melden'],['tierplan','Wer holt das Tier?','und wer springt ein, wenn beide nicht heimkommen','pets'],['wort','Codewort gegen Betrug','bei Anrufen mit Geldforderung danach fragen – nur mündlich ausmachen, hier nicht eintragen']]],
  ['📄 Auf Papier','Ohne Handy lesbar',[['zettel','Notfallzettel ausgedruckt','Knopf unten – Leerstellen von Hand ausfüllen'],['mappe','Dokumentenmappe','Ausweise, Versicherungen, Impfpässe griffbereit'],['pw','Haushalts-Passwort sicher aufbewahrt','ohne das Passwort kann niemand eure Daten wiederherstellen']]],
- ['🔐 Digital','Daten und Konten',[['backup','Sicherung dieser App','Mehr → Haushalt → Sicherung herunterladen, auf einen Stick oder Rechner legen und einmal testen'],['zweifa','Zwei-Faktor-Anmeldung','für GitHub, E-Mail und Bank; Ersatzcodes auf Papier'],['updates','Automatische Updates','auf allen Handys an'],['karte','Offline-Karte geladen','eure Region in der Karten-App speichern']]]];
+ ['🔐 Digital','Daten und Konten',[['funk','Notfallmodus auf allen Handys','einrichten, solange es Internet gibt, und das Verbinden einmal üben'],['backup','Sicherung dieser App','Mehr → Haushalt → Sicherung herunterladen, auf einen Stick oder Rechner legen und einmal testen'],['zweifa','Zwei-Faktor-Anmeldung','für GitHub, E-Mail und Bank; Ersatzcodes auf Papier'],['updates','Automatische Updates','auf allen Handys an'],['karte','Offline-Karte geladen','eure Region in der Karten-App speichern']]]];
 const kItems=()=>KRISE.flatMap(g=>g[2]).filter(x=>!x[3]||(mod(x[3])&&S.pets.length)),kOld=d=>!d||(Date.now()-pd(d).getTime())>183*864e5;
 function kriseCard(){const D=H().krise||{},all=kItems(),ok=all.filter(x=>!kOld(D[x[0]])).length;
  return card('🧰 Krisen-Check',`<p class="mute" style="margin:0 0 6px">Stromausfall, kein Netz, Karten gehen nicht: ${ok} von ${all.length} Punkten geprüft. Nach 6 Monaten gilt ein Punkt wieder als offen.</p><div class="bar"><i style="width:${Math.round(ok/all.length*100)}%"></i></div>
@@ -1246,11 +1255,11 @@ function kriseCard(){const D=H().krise||{},all=kItems(),ok=all.filter(x=>!kOld(D
  <div class="acts"><button class="btn ghost sm" data-kprint>🖨 Notfallzettel drucken</button><button class="btn ghost sm" data-kvorrat>🛒 Vorrat als Einkaufsliste</button>${S.chores.some(c=>c.krise&&!c.closed)?'':'<button class="btn ghost sm" data-kremind>🔔 Halbjährlich erinnern</button>'}</div>
  <p class="mute" style="font-size:12px;margin:8px 0 0">Grundlage: BBK-Ratgeber „Vorsorgen für Krisen und Katastrophen“, Verbraucherzentrale/BSI, Checkliste des Canadian Centre for Cyber Security.</p>`)}
 // Zettel ohne Beträge, Kontodaten oder Passwörter; Lücken werden von Hand ausgefüllt
-function krisePrint(){let a=document.getElementById('printarea');if(!a){a=document.createElement('div');a.id='printarea';document.body.appendChild(a)}const ln='<span class="ln"></span>',ec=H().emerg||'';
+function krisePrint(){let a=document.getElementById('printarea');if(!a){a=document.createElement('div');a.id='printarea';document.body.appendChild(a)}const ln='<span class="ln"></span>',ec=H().emerg||'',np=H().nplan||{};
  a.innerHTML=`<h1>Notfallzettel</h1><p>Stand: ${esc(new Date().toLocaleDateString('de-DE'))}</p>
  <h2>Notrufe</h2><p>Feuerwehr und Rettungsdienst <b>112</b> · Polizei <b>110</b> · Ärztlicher Bereitschaftsdienst <b>116 117</b> · Karten sperren <b>116 116</b></p>
- <h2>Wir</h2>${members().filter(m=>!m.left).map(m=>`<p>${esc(m.name)}, Telefon: ${ln}</p>`).join('')}
- <h2>Absprachen</h2><p>Treffpunkt: ${ln}</p><p>Uhrzeit: ${ln}</p><p>Kontakt außerhalb: ${ln}</p><p>Nachbarn mit Schlüssel: ${ln}</p>
+ <h2>Wir</h2>${members().filter(m=>!m.left).map(m=>`<p>${esc(m.name)}, Telefon: ${np.tel?.[m.id]?esc(np.tel[m.id]):ln}</p>`).join('')}
+ <h2>Absprachen</h2><p>Treffpunkt: ${np.treff?esc(np.treff):ln}</p><p>Uhrzeit: ${np.zeit?esc(np.zeit):ln}</p><p>Kontakt außerhalb: ${np.kontakt?esc(np.kontakt):ln}</p><p>Nachbarn mit Schlüssel: ${ln}</p>
  ${ec?`<h2>Notfall-Infos</h2><p>${esc(ec).replace(/\n/g,'<br>')}</p>`:''}
  ${mod('pets')?S.pets.map(p=>`<h2>${esc(p.name)}</h2><p>Tierarzt: ${p.vet?esc(p.vet):ln}</p><p>Telefon: ${p.vetTel?esc(p.vetTel):ln}</p>${p.meds?`<p>Medikamente: ${esc(p.meds)}</p>`:''}<p>Springt ein: ${ln}</p>`).join(''):''}
  <h2>Anbieter</h2>${S.contracts.filter(c=>!c._priv).slice(0,14).map(c=>`<p>${esc(c.title)}${c.provider?' ('+esc(c.provider)+')':''}, Telefon: ${ln}</p>`).join('')||`<p>Strom: ${ln}</p><p>Internet: ${ln}</p><p>Versicherung: ${ln}</p>`}`;
@@ -1258,7 +1267,7 @@ function krisePrint(){let a=document.getElementById('printarea');if(!a){a=docume
 async function kriseVorrat(){const id=uid(),n=members().filter(m=>!m.left).length,L=['Trinkwasser '+n*20+' Liter','Haltbares Essen für 10 Tage','Brot, Nudeln, Reis (haltbar)','Konserven: Gemüse, Obst, Hülsenfrüchte',...(mod('pets')?S.pets.map(p=>p.name+': Futter für 10 Tage'):[]),'Batterien','Taschenlampe','Powerbank','Erste-Hilfe-Material','Hygieneartikel','Müllbeutel'];
  await put('lists',id,{title:'Notvorrat',kind:'shop',who:'alle',by:me,ts:Date.now()});DATA.shopping={...(DATA.shopping||{})};for(const t of L)DATA.shopping[uid()]={title:t,list:id,by:me,done:false,_u:Date.now(),_by:me};rebuild();save('shopping');sub.geld='ein';sub.slist=id;location.hash='geld';toast('Liste „Notvorrat“ angelegt – streicht, was schon da ist')}
 V.notfall=()=>{const nd=S.docs.filter(d=>d.emerg),ec=H().emerg||'';
- return `<div class="note">Alles hier ist <b>auch ohne Internet</b> verfügbar – die Dateien liegen verschlüsselt auf diesem Handy.</div>`
+ return nfCard()+`<div class="note">Alles hier ist <b>auch ohne Internet</b> verfügbar – die Dateien liegen verschlüsselt auf diesem Handy.</div>`
  +card('🆘 Notfall-Infos',`<div class="emerg">${ec?esc(ec).replace(/\n/g,'<br>'):'<span class="mute">Noch leer. Unter Mehr → Haushalt eintragen: Notfallkontakte, Hausarzt, Tierarzt, Versicherungsnummern, Allergien, Schlüssel bei Nachbarn …</span>'}</div><p class="mute" style="margin-bottom:0">Notruf 112 · Polizei 110 · Ärztlicher Bereitschaftsdienst 116 117</p>`)
  +kriseCard()
  +card('Notfall-Dokumente',nd.length?nd.map(x=>`<div class="row" data-open="docs:${esc(x.id)}"><span class="dot dw"></span><div class="t"><b>${esc(x.title)}</b><span>${esc(nm(x.owner)||'')}${x.expires?' · gültig bis '+esc(fd(x.expires)):''}</span></div></div><div class="ph" style="margin:0 0 8px 20px">${phHTML(x.photos||[])}</div>`).join(''):empty('Beim Dokument „📌 Notfall-Dokument“ anhaken – dann erscheint es hier.'))
@@ -1812,6 +1821,8 @@ document.addEventListener('click',async e=>{
   else{const x=S.expenses.find(y=>y.id===d.refund);if(!x)return;pre={refund:true,cat:bu?.id||x.cat||'',priv:!!x._priv,title:'Erstattung: '+x.title,date:ymd(new Date()),paidBy:x.paidBy,split:x.split,biz:x.biz||'',note:'zu '+x.title+' vom '+fd(x.date)}}
   closeSheet();setTimeout(()=>openForm('expenses',null,pre),120);return}
  if('copyamt' in d){try{await navigator.clipboard.writeText(d.copyamt);toast(d.copyamt+' € kopiert – jetzt in Wero oder der Banking-App einfügen')}catch{toast(d.copyamt+' €')}return}
+ if('nfon' in d){if(d.nfon==='tell'){const cid=uid(),tx='🚨 Ich habe den Notfallmodus gestartet. Bitte melde dich.';put('chat',cid,{text:tx,by:me,ts:Date.now(),photos:[]});pushNow('c-'+cid,adults().map(a=>a.id),'🚨 Notfall',nm(me)+': '+tx,'./#chat','chat')}
+  nfSync();const o=NFS();nfPut({on:1,...(!o.me&&memberById(me)?{me:{id:[...crypto.getRandomValues(new Uint8Array(6))].map(b=>b.toString(16).padStart(2,'0')).join(''),n:nm(me)}}:{})});localStorage.setItem('nfhome','1');setTimeout(()=>{location.href='notfall.html'},d.nfon==='tell'&&navigator.onLine?9500:150);if(d.nfon==='tell')toast(navigator.onLine?'Nachricht wird geschickt, dann startet der Notfallmodus.':'Nachricht geht raus, sobald wieder Internet da ist.');return}
  if('krise' in d){const K={...(H().krise||{})};if(kOld(K[d.krise]))K[d.krise]=ymd(new Date());else delete K[d.krise];sub.kg=t.closest('[data-kg]')?.dataset.kg||'';await put('meta','household',{...S.hh,krise:K});return}
  if('kprint' in d){krisePrint();return}
  if('kvorrat' in d){const L=S.lists.find(l=>l.kind==='shop'&&l.title==='Notvorrat');if(L){sub.geld='ein';sub.slist=L.id;location.hash='geld'}else await kriseVorrat();return}
@@ -1879,7 +1890,7 @@ document.addEventListener('click',async e=>{
  if('addm' in d){if(freezeKeys())await save('expenses');const ms=[...members(),{id:uid().slice(0,8),name:d.addm==='child'?'Kind':'Person',kind:d.addm,...(d.addm==='child'?{care:true}:{})}];await put('meta','household',{...S.hh,members:ms});return}
  if('rmm' in d){if(t.dataset.sure&&freezeKeys())await save('expenses');if(!t.dataset.sure){t.dataset.sure='1';t.textContent='?';toast('Nochmal tippen zum Entfernen. Einträge der Person bleiben erhalten.');return}await put('meta','household',{...S.hh,members:members().filter(m=>m.id!==d.rmm)});return}
  if('export' in d){const o={exportiert:new Date().toISOString(),haushalt:S.hh};COLS.forEach(k=>o[k]=S[k].filter(x=>!x._priv&&!x.work));o.type='zuhause-sicherung';await offerExport('zuhause-sicherung-'+ymd(new Date())+'.json',o,'Sicherung');return}
- if('logout' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await idb.clear();location.reload();return}
+ if('logout' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}['nf','nfready','nfhome'].forEach(k=>localStorage.removeItem(k));await idb.clear();location.reload();return}
  if('connect' in d){t.disabled=true;try{await connect()}finally{t.disabled=false}return}
  if('payin' in d){const v=numIn($('#payin').value);if(!v){toast('Betrag eingeben');return}const g=S.goals.find(x=>x.id===detail.id);const n={...g};n.saved=Math.round((num(g.saved)+v)*100)/100;n.contrib={...(g.contrib||{})};n.contrib[me]=Math.round(((n.contrib[me]||0)+v)*100)/100;closeSheet();toast(money(v)+' eingezahlt');await put('goals',g.id,n);return}
  if('balin' in d){const v=numIn($('#balin').value);if(v===''){toast('Betrag eingeben');return}const a=S.accounts.find(x=>x.id===detail.id);const n={...a,balance:v,asOf:ymd(new Date()),hist:[...(a.hist||[]),{d:ymd(new Date()),b:v}].slice(-24)};closeSheet();toast('Kontostand aktualisiert');await put(colOf('accounts',a),a.id,n);return}
@@ -1927,7 +1938,7 @@ document.addEventListener('click',async e=>{
  if('privclose' in d){await privClose();toast('Privater Bereich geschlossen');return}
  if('lock' in d){t.disabled=true;try{await doLock(d.lock)}finally{t.disabled=false}return}
  if('unlock' in d){t.disabled=true;try{await doUnlock(d.unlock)}finally{t.disabled=false}return}
- if('reset' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await idb.clear();location.reload();return}
+ if('reset' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}['nf','nfready','nfhome'].forEach(k=>localStorage.removeItem(k));await idb.clear();location.reload();return}
  if('pwdone' in d){GENPW=null;t.closest('.card')?.remove();return}
  if('showpw' in d){for(const id of['cn_pw','cn_pw2'])$('#'+id)?.classList.toggle('secret');return}
  if('genpw' in d){const p=genPass();$('#cn_pw').value=p;$('#cn_pw2').value=p;$('#cn_pw').classList.remove('secret');$('#cn_pw2').classList.remove('secret');$('#cn_msg').textContent='Bitte dieses Passwort jetzt sicher notieren (z. B. Passwort-Manager) und den anderen persönlich geben.';return}
@@ -1973,6 +1984,8 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-mf]')){if(['share','kind'].includes(el.dataset.mf)&&freezeKeys())await save('expenses');const id=el.closest('[data-mid]').dataset.mid,k=el.dataset.mf,v=el.type==='checkbox'?el.checked:['share','dep'].includes(k)?numIn(el.value):el.value.trim();if(k==='name'&&!v)return;
   await put('meta','household',{...S.hh,members:members().map(m=>m.id===id?{...m,[k]:v}:m)});if(k==='ics')mapWork();return}
  if(el.matches('[data-pushpref]')){const P=S.hh.push||{},pr={...(P.prefs||{})};pr[me]={...(pr[me]||{}),[el.dataset.pushpref]:el.checked};await put('meta','household',{...S.hh,push:{...P,prefs:pr}});return}
+ if(el.matches('[data-nfready]')){localStorage.setItem('nfready',el.checked?'1':'0');nfSig='';if(el.checked)nfSync();else nfPut({plan:null});toast(el.checked?'Bereit für den Notfallmodus':'Angaben aus dem Notfallmodus gelöscht');return}
+ if(el.matches('[data-np]')){const n={...(H().nplan||{})},k=el.dataset.np,v=el.value.trim();if(k.startsWith('tel:'))n.tel={...(n.tel||{}),[k.slice(4)]:v};else n[k]=v;await put('meta','household',{...S.hh,nplan:n});nfSync();toast('Gespeichert');return}
  if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}
 });
 
@@ -1992,6 +2005,7 @@ async function startApp(){
 let hiddenAt=0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(VAULT&&VAULT.mode!=='plain'&&KEY&&hiddenAt&&Date.now()-hiddenAt>10*60e3)location.reload()});
 (async()=>{
+ if(!window.DEMO_SEED&&NFS().on&&location.search!=='?haushalt'){location.replace('notfall.html');return}
  if(window.DEMO_SEED){KEY={};MAC={};CFG={repo:'vorschau',branch:'main'};VAULT={mode:'demo'};DATA=window.DEMO_SEED();me=DATA.meta.household.members[0].id;CFG.me=me;FILES['pub.json']='-';loaded=true;lastSync=Date.now();
   save=async()=>{};upload=async()=>{toast('In der Vorschau werden keine Fotos gespeichert.');return null};privOpen=async()=>toast('Der private Bereich geht in der Vorschau nicht.');rebuild();route();return}
  try{CFG=await idb.get('cfg');VAULT=await idb.get('vault')}catch{CFG=null;VAULT=null}

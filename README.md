@@ -165,6 +165,15 @@ Mehr → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: ers
 - Private Erinnerungen kommen ohne Inhalt („Private Erinnerung“).
 - Jede Person wählt selbst: Chat, Aufgaben, Listen, Morgenübersicht.
 
+## Notfallmodus
+
+`notfall.html` ist eine eigenständige Seite: Sie läuft ohne Internet und ohne Anmeldung und hat keinen Zugriff auf Haushaltsdaten. Inhalt: Notrufe, Anleitungen, eigene Absprachen, Notfallgruppe, Funk, Licht und Ton.
+
+- **Notfallgruppe:** unabhängig vom Haushalt, etwa mit Nachbarn. Aufnahme per QR-Code; der Code enthält den Gruppenschlüssel und gehört nur in vertraute Hände.
+- **Funk und Nachrichten:** direkt von Handy zu Handy im selben WLAN oder Hotspot (WebRTC, kein Server). Verbundene Geräte vermitteln neue und reichen Nachrichten weiter. Ganz ohne WLAN lassen sich Nachrichten per QR-Code weitergeben. Bluetooth-Mesh ist mit einer Web-App nicht möglich.
+- **Weitergabe:** mit Internet per QR-Code, ohne Internet als einzelne HTML-Datei. iPhones zeigen in dieser Datei nur Notrufe und Anleitungen.
+- **Datenschutz:** Absprachen, Telefonnummern, Gruppe und Nachrichten liegen im Notfallmodus unverschlüsselt auf dem Gerät, damit sie ohne PIN erreichbar sind. Angaben aus dem Haushalt kommen nur nach ausdrücklichem Einschalten dorthin.
+
 ## Krisen-Check
 
 Mehr → Notfall: Vorrat, Bezahlen, Absprachen, Papier und Digitales zum Abhaken; Punkte gelten nach 6 Monaten wieder als offen. Dazu ein druckbarer Notfallzettel (ohne Beträge und Passwörter) und der Vorrat als Einkaufsliste. Grundlage: BBK-Ratgeber, Verbraucherzentrale/BSI und die Checkliste des Canadian Centre for Cyber Security.
