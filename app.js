@@ -325,6 +325,23 @@ const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinute
 const daysTo=s=>{const d=pd(s);return isNaN(d)?null:Math.ceil((d-today())/864e5)};
 const monthsSince=s=>{const d=pd(s);if(isNaN(d))return 0;const t=new Date();return Math.max(0,(t.getFullYear()-d.getFullYear())*12+t.getMonth()-d.getMonth())};
 function loanState(l){const iv=+l.interval||1,paid=Math.floor(monthsSince(l.asOf)/iv),rest=Math.max(0,num(l.rest)-num(l.rate)*paid),left=num(l.rate)>0?Math.ceil(rest/num(l.rate)):null,end=left!=null?(()=>{const d=new Date();d.setMonth(d.getMonth()+left*iv);return d})():null;return{rest,left,end,monthly:num(l.rate)/iv}}
+// ---- Startwerte für Töpfe passend zum Haushalt (Beträge pro Monat, gerundet; jederzeit änderbar) ----
+function potSuggest(nA,nK,pets){nA=Math.max(1,nA);const r=x=>Math.round(x/10)*10,o=[],add=(name,monthly,roll,note)=>o.push({name,monthly:r(monthly),roll:!!roll,note:note||''});
+ add('Lebensmittel',220*nA+120*nK);add('Essen gehen & Kaffee',80*nA);add('Drogerie & Haushalt',30+20*nA+25*nK);
+ add('Miete & Nebenkosten',0,0,'Betrag eintragen – oder über Verträge/Daueraufträge buchen');add('Abos, Internet & Streaming',20+10*nA);
+ add('Mobilität',50*nA);add('Freizeit & Unterhaltung',60*nA+30*nK);add('Gesundheit & Apotheke',15*(nA+nK));add('Kleidung',40*nA+50*nK);
+ if(nK){add('Kinder: Kita, Schule & Hobbys',70*nK);add('Kinder: Bedarf & Spielzeug',40*nK)}
+ for(const p of pets||[]){const sp=(p.species||'Tier').trim(),dog=/hund/i.test(sp),cat=/katze|kater/i.test(sp),lbl=sp+' '+p.name;
+  add(lbl+': Futter & Snacks',dog?60:cat?35:20);add(lbl+': Tierarzt & Versicherung',dog?40:cat?25:15,1)}
+ add('Geschenke',30*nA,1);add('Urlaub',150*nA,1);add('Rücklage für Anschaffungen',50*nA,1);add('Kleinkram & Sonstiges',40+20*nA);
+ return o}
+const potKey=n=>String(n||'').toLowerCase().replace(/[^a-zäöüß]/g,'');
+let POTSUG=[];
+function openPotSug(){const have=new Set(S.budgets.map(b=>potKey(b.name)));POTSUG=potSuggest(adults().length,kids().length,S.pets.filter(p=>!p.left)).filter(x=>!have.has(potKey(x.name)));
+ if(!POTSUG.length){toast('Alle passenden Töpfe gibt es schon.');return}
+ openSheet(`<h2>Töpfe für euren Haushalt<button class="x" data-close aria-label="Schließen">×</button></h2><p class="mute">Passend zu ${adults().length} Erwachsenen${kids().length?', '+kids().length+' Kind'+(kids().length>1?'ern':''):''}${S.pets.length?' und '+S.pets.map(p=>p.name).join(', '):''}. Beträge sind Startwerte pro Monat – einfach anpassen.</p>
+ ${POTSUG.map((x,i)=>`<div class="row" style="gap:10px"><input type="checkbox" data-potsel="${i}" checked style="width:22px;height:22px"><div class="t"><b>${esc(x.name)}${x.roll?' <span class="pill">spart an</span>':''}</b>${x.note?`<span>${esc(x.note)}</span>`:''}</div><input class="inl" style="width:90px;text-align:right" inputmode="decimal" data-potamt="${i}" value="${x.monthly||''}" placeholder="€"></div>`).join('')}
+ <div class="acts"><button class="btn" data-potgo="1">Ausgewählte anlegen</button><button class="btn ghost" data-close>Abbrechen</button></div>`)}
 function potState(bu,m){const lim=num(bu.monthly),E=hhExp(),sp=E.filter(e=>e.cat===bu.id&&inMonth(e.date,m)).reduce((s,e)=>s+num(e.amount),0),inM=S.income.filter(i=>!i.biz&&i.cat===bu.id&&inMonth(i.date,m)).reduce((s,i)=>s+num(i.amount),0);
  let carry=0;if(bu.roll){const st=bu.start||ymd(new Date(bu.ts||Date.now())).slice(0,7);let[y,mo]=st.split('-').map(Number);
   for(let k=0;k<240;k++){const mm=y+'-'+pad(mo);if(mm>=m)break;carry+=lim-E.filter(e=>e.cat===bu.id&&inMonth(e.date,mm)).reduce((s,e)=>s+num(e.amount),0)+S.income.filter(i=>i.cat===bu.id&&inMonth(i.date,mm)).reduce((s,i)=>s+num(i.amount),0);mo++;if(mo>12){mo=1;y++}}}
@@ -405,7 +422,7 @@ V.geld=()=>{
  const rows=S.budgets.map(bu=>{const p=potState(bu,m),pc=p.avail>0?Math.min(100,p.spent/p.avail*100):(p.spent?100:0);
   return `<div class="tile" data-open="budgets:${esc(bu.id)}"><b>${esc(bu.name)}${bu.roll?' <span class="pill">spart an</span>':''}</b><div class="bar${p.left<0?' over':''}"><i style="width:${pc}%"></i></div><span class="mute">${money(p.spent)} von ${money(p.avail)} · ${p.left<0?'<b style="color:var(--coral);display:inline">'+money(-p.left)+' drüber</b>':'noch '+money(p.left)}</span></div>`}).join('');
  const none=hhExp().filter(e=>!e.cat&&inMonth(e.date,m)).reduce((s,e)=>s+num(e.amount),0),plan=S.budgets.reduce((s,b)=>s+num(b.monthly),0);
- return seg+nav+card('Töpfe',rows?'<div class="grid2">'+rows+'</div>':empty('Lege Töpfe an, z. B. Essen, Freizeit, Urlaub, Kinder, Tiere. Bei „Urlaub“ den Übertrag anhaken, dann spart der Topf an.')+(none?`<p class="mute">Ohne Topf: ${money(none)}</p>`:''))
+ return seg+nav+card('Töpfe',(rows?'<div class="grid2">'+rows+'</div>':`<p>Noch keine Töpfe. Leg mit einem Tipp passende Töpfe für euren Haushalt an – Beträge sind Startwerte und jederzeit änderbar.</p><div class="acts"><button class="btn" data-potsug="1">Passende Töpfe anlegen</button></div>`)+(none?`<p class="mute">Ohne Topf: ${money(none)}</p>`:''),rows?' <button class="btn ghost sm" data-potsug="1">Vorschläge</button> <button class="btn ghost sm" data-new="budgets">+ Neu</button>':'')
  +card('Gemeinsame Kasse',`<div class="big"${kb<0?' style="color:var(--coral)"':''}>${money(kb)}</div><p class="mute" style="margin:2px 0 10px">Stand Ende ${esc(label)} · für Geld, das ihr wirklich gemeinsam zurücklegt</p>
   <dl class="facts">${adults().map(a=>{const so=num(a.dep);return `<dt>${esc(a.name)}</dt><dd>${money(depo(a.id))}${so?` von ${money(so)}${depo(a.id)<so?' · <span style="color:var(--coral)">fehlt '+money(so-depo(a.id))+'</span>':' ✓'}`:''}</dd>`}).join('')}</dl>
   <div class="acts"><button class="btn" data-new="income">+ Einzahlung</button></div>`,' <span class="pill">optional</span>')
@@ -1356,6 +1373,9 @@ document.addEventListener('click',async e=>{
  if('vpshare' in d){const c=vsCheck();if(!c)return;openSheet(`<h2>Ampel teilen?<button class="x" data-close aria-label="Schließen">×</button></h2><p>Die anderen sehen dann nur das:</p><p>${c.A.map(a=>vDot(a.st)+' '+esc(VTN[a.k]||a.k)).join(' &nbsp; ')}</p><p class="mute">Keine Beträge, kein Einkommen, keine Verträge.</p><div class="acts"><button class="btn" data-vpshareok="1">Teilen</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
  if('vpshareok' in d){const c=vsCheck();closeSheet();if(!c)return;toast('Ampel geteilt');await put('vorsorge','teilen-'+me,{kind:'teilen',who:me,at:new Date().toISOString(),lights:Object.fromEntries(c.A.map(a=>[a.k,a.st]))});return}
  if('vpunshare' in d){toast('Nicht mehr geteilt');await del('vorsorge','teilen-'+me);return}
+ if('potsug' in d){openPotSug();return}
+ if('potgo' in d){let n=0;for(const[i,x]of POTSUG.entries()){if(!$(`[data-potsel="${i}"]`)?.checked)continue;const v=num($(`[data-potamt="${i}"]`)?.value);DATA.budgets={...(DATA.budgets||{}),[uid()]:{name:x.name,monthly:Math.round(v*100)/100,roll:x.roll,note:x.note,_u:Date.now(),_by:me}};n++}
+  closeSheet();if(n){rebuild();await save('budgets');toast(n+' Töpfe angelegt')}return}
  if('expgo' in d){if(EXP?.txt)download(EXP.name,EXP.txt,'application/json');return}
  if('vksplit' in d){const tot=num($('#vk_tot')?.value);if(!tot){$('#vk_tot')?.focus();return}const w=weights();for(const a of adults()){const i=$('#vk_'+a.id);if(i)i.value=(Math.round(tot*(w[a.id]||0)*100)/100).toFixed(2)}return}
  if('vkoff' in d){openSheet(`<h2>Kasse beenden?<button class="x" data-close aria-label="Schließen">×</button></h2><p>Ab morgen werden gemeinsame Ausgaben wieder nach Schlüssel verrechnet. Der bisherige Kassenstand bleibt in eurer Bilanz erhalten.</p><div class="acts"><button class="btn" data-vkoffok="1">Beenden</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
@@ -1384,7 +1404,8 @@ document.addEventListener('click',async e=>{
   await sync();if(S.hh){toast('Schon eingerichtet.');return}me=ms[0].id;CFG.me=me;await saveCfg();
   DATA.meta={...(DATA.meta||{}),household:{members:ms,mods:{...DEFMOD},_u:Date.now()}};
   for(const p of setupPets.filter(p=>p.name.trim()))DATA.pets={...(DATA.pets||{}),[uid()]:{name:p.name.trim(),species:p.species.trim(),care:true,_u:Date.now(),_by:me}};
-  rebuild();await save('meta');if(DATA.pets)await save('pets');location.hash='willkommen';return}
+  if(!Object.keys(DATA.budgets||{}).length)for(const x of potSuggest(ms.filter(m=>m.kind!=='child').length,ms.filter(m=>m.kind==='child').length,setupPets.filter(p=>p.name.trim()).map(p=>({name:p.name.trim(),species:p.species.trim()}))))DATA.budgets={...(DATA.budgets||{}),[uid()]:{name:x.name,monthly:x.monthly,roll:x.roll,note:x.note,_u:Date.now(),_by:me}};
+  rebuild();await save('meta');if(DATA.pets)await save('pets');await save('budgets');location.hash='willkommen';return}
  if('addm' in d){if(freezeKeys())await save('expenses');const ms=[...members(),{id:uid().slice(0,8),name:d.addm==='child'?'Kind':'Person',kind:d.addm,...(d.addm==='child'?{care:true}:{})}];await put('meta','household',{...S.hh,members:ms});return}
  if('rmm' in d){if(t.dataset.sure&&freezeKeys())await save('expenses');if(!t.dataset.sure){t.dataset.sure='1';t.textContent='?';toast('Nochmal tippen zum Entfernen. Einträge der Person bleiben erhalten.');return}await put('meta','household',{...S.hh,members:members().filter(m=>m.id!==d.rmm)});return}
  if('export' in d){const o={exportiert:new Date().toISOString(),haushalt:S.hh};COLS.forEach(k=>o[k]=S[k].filter(x=>!x._priv&&!x.work));o.type='zuhause-sicherung';await offerExport('zuhause-sicherung-'+ymd(new Date())+'.json',o,'Sicherung');return}
