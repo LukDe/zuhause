@@ -152,6 +152,19 @@ Unter Mehr → Haushalt das Modul „Geschäfte“ einschalten und beliebig viel
 
 Beim Import werden Unterkonten (Pockets, Spaces, Tagesgeld) und Umbuchungen aufs eigene Konto als „interne Umbuchung“ erkannt und nicht als Ausgabe gezählt. Die Kategorie-Spalte der Bank hilft beim Einsortieren in die Töpfe.
 
+## Listen
+
+Unter Planen → Listen: **Checklisten** (z. B. „Vor dem Urlaub“) mit Datum, wer was macht und Erinnerung am Vorabend und am Morgen. Nach dem Abhaken lässt sich eine Liste für nächstes Mal aufheben. **Einkaufslisten für später** (z. B. „Nach dem Urlaub“) stehen im Einkauf-Tab neben der normalen Liste – mit einem Tag, ab dem eingekauft wird, und einem Knopf, der alles in die Einkaufsliste übernimmt. Mehrere Einträge auf einmal: einen pro Zeile einfügen.
+
+## Benachrichtigungen
+
+Mehr → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: erst zum Home-Bildschirm hinzufügen, ab iOS 16.4).
+
+- Die App legt Meldungen verschlüsselt in `push/` im privaten Daten-Repo ab. Der Job `.github/workflows/push.yml` (Vorlage im Ordner `datenrepo/`) reicht sie stündlich bzw. sofort an eure Geräte weiter – Ende-zu-Ende verschlüsselt (Web Push). Den Inhalt kann nur die App auf euren Geräten lesen.
+- Die App versucht, den Job selbst ins Daten-Repo zu legen. Dafür braucht der Zugangsschlüssel zusätzlich **Workflows: Read and write**. Sonst die zwei Dateien (`push.yml`, `push.mjs`) von Hand ablegen.
+- Private Erinnerungen kommen ohne Inhalt („Private Erinnerung“).
+- Jede Person wählt selbst: Chat, Aufgaben, Listen, Morgenübersicht.
+
 ## Sicherung
 
 Mehr → Haushalt → „Sicherung herunterladen“ speichert alle gemeinsamen Einträge als verschlüsselte Datei. Das Export-Passwort wird dabei einmal angezeigt – gut aufheben. Öffnen lässt sie sich über „Daten importieren“. Zusätzlich bleibt jede Änderung als Version im Daten-Repo erhalten (Git-Historie, verschlüsselt).
