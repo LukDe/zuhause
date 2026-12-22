@@ -171,6 +171,7 @@ Mehr → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: ers
 
 - **Notfallgruppe:** unabhängig vom Haushalt, etwa mit Nachbarn. Aufnahme per QR-Code; der Code enthält den Gruppenschlüssel und gehört nur in vertraute Hände.
 - **Funk und Nachrichten:** direkt von Handy zu Handy im selben WLAN oder Hotspot (WebRTC, kein Server). Verbundene Geräte vermitteln neue und reichen Nachrichten weiter. Ganz ohne WLAN lassen sich Nachrichten per QR-Code weitergeben. Bluetooth-Mesh ist mit einer Web-App nicht möglich.
+- **Unsere Orte:** Treffpunkt und Familie mit Entfernung, Richtung und geschätzter Gehzeit, berechnet auf dem Gerät. Die App fragt keinen Kartendienst ab. Eine Karte ist nicht enthalten; ein Knopf öffnet den Ort in der Karten-App, dort vorher eine Offline-Karte laden.
 - **Weitergabe:** mit Internet per QR-Code, ohne Internet als einzelne HTML-Datei. iPhones zeigen in dieser Datei nur Notrufe und Anleitungen.
 - **Datenschutz:** Absprachen, Telefonnummern, Gruppe und Nachrichten liegen im Notfallmodus unverschlüsselt auf dem Gerät, damit sie ohne PIN erreichbar sind. Angaben aus dem Haushalt kommen nur nach ausdrücklichem Einschalten dorthin.
 
