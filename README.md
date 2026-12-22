@@ -51,7 +51,7 @@ GitHub → Profilbild → **Settings → Developer settings → Personal access 
 Den Schlüssel benutzen alle im Haushalt. Gebt ihn persönlich weiter oder über einen Passwort-Manager, **nicht per Messenger oder Mail.** Er erlaubt nur den Zugriff auf dieses eine Repo, und auch dort sind nur verschlüsselte Daten.
 
 ### 3. App öffnen und verbinden
-**Weitere Handys per QR-Code:** Mehr → „Handy verbinden“. Der erste Code öffnet nur die Web-Adresse der App. Der zweite wird in der installierten App gescannt und überträgt Repo, Zugangsschlüssel, Haushaltsschlüssel und Person. Danach muss das neue Handy nur noch seine eigene Sperre festlegen.
+**Weitere Handys per QR-Code:** Mehr → Haushalt & Einstellungen → „Handy verbinden“. Der erste Code öffnet nur die Web-Adresse der App. Der zweite wird in der installierten App gescannt und überträgt Repo, Zugangsschlüssel, Haushaltsschlüssel und Person. Danach muss das neue Handy nur noch seine eigene Sperre festlegen.
 
 - Der zweite Code erscheint erst nach Face ID, PIN oder Haushalts-Passwort, wird nur auf dem Bildschirm gezeigt, nirgends gespeichert und nach zwei Minuten ausgeblendet. Die App nimmt ihn höchstens zehn Minuten lang an. **Wer ihn abfotografiert, hat trotzdem den Schlüssel.** Im Zweifel Zugangsschlüssel und Haushalts-Passwort ändern.
 - Private Bereiche werden nicht übertragen.

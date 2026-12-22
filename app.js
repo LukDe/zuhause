@@ -566,7 +566,7 @@ V.pflichten=()=>{
  +(dn.length?card('Erledigt (einmalig)',dn.slice(-10).reverse().map(c=>row('chores',c,c.title,'erledigt '+esc(fd(c.last))+' von '+esc(nm(c.lastBy)),'',c.lastBy)).join('')):'')+`<button class="btn fab" data-new="chores">+ Pflicht</button>`};
 
 V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="dot" style="opacity:0"></span><div class="t"><b>${t}</b><span>${s}</span></div>›</div>`;
- return pushCard()+card('Mehr','<div class="row" data-inv><span class="dot" style="opacity:0"></span><div class="t"><b>📲 Handy verbinden</b><span>Jemanden einladen oder dein neues Handy, per QR-Code</span></div>›</div>'+it('listen','📝 Listen','Checklisten (z. B. vor dem Urlaub) und Einkaufslisten für später')+it('privat','🔒 Mein Bereich','Konto, eigene Ausgaben, Anteil am Haushalt – nur für dich')+it('importe','Import-Verlauf & Doppelte','Was wurde wohin übernommen? Rückgängig, Doppelte prüfen')+it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
+ return pushCard()+card('Mehr',it('listen','📝 Listen','Checklisten (z. B. vor dem Urlaub) und Einkaufslisten für später')+it('privat','🔒 Mein Bereich','Konto, eigene Ausgaben, Anteil am Haushalt – nur für dich')+it('importe','Import-Verlauf & Doppelte','Was wurde wohin übernommen? Rückgängig, Doppelte prüfen')+it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
  +(mod('loans')?it('kredite','Kredite & Abzahlungen',`${S.loans.length} · Restschuld ${money(S.loans.filter(l=>!l._priv).reduce((s,l)=>s+loanState(l).rest,0))}`):'')
  +(mod('accounts')?it('konten','Konten',`${S.accounts.length} Konten`):'')
  +(mod('assets')?it('anschaffungen','Gemeinsame Anschaffungen',`${S.assets.length} Dinge`):'')
@@ -578,7 +578,7 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
  +it('notfall','🆘 Notfall','Notfallmodus, Absprachen, Dokumente und Krisen-Check')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
- +it('haushalt','Haushalt & Einstellungen','Personen, Module, privater Bereich, Sicherheit'))};
+ +it('haushalt','Haushalt & Einstellungen','Personen, Handy verbinden, Module, Sicherheit'))};
 
 // ---- Vorsorge: Alter, Armut/Notfall, Krankheit & Risiken. Profil und Beträge privat, teilbar nur als Ampel ----
 const VART={grv:['Gesetzliche Rente','alter'],bav:['Betriebsrente','alter'],riester:['Riester-Rente','alter'],ruerup:['Rürup-/Basisrente','alter'],privrv:['Private Rentenversicherung','alter'],depot:['ETF-/Fonds-Sparplan, Depot','alter'],immo:['Immobilie / Sonstiges fürs Alter','alter'],
