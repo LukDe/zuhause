@@ -2,3 +2,4 @@ qrcode.min.js: qrcode-generator 2.0.4, Kazuhiko Arase, MIT License
 jsqr.min.js: jsQR 1.4.0, Cosmo Wolfe, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
 argon2.umd.min.js: siehe hash-wasm-LICENSE
 zxing-reader.js, zxing_reader.wasm: zxing-wasm 3.1.9, Ze-Zheng Wu, MIT License (https://github.com/Sec-ant/zxing-wasm); enthält zxing-cpp, Apache License 2.0
+nacl-fast.min.js (auch in watch.scriptable.js): TweetNaCl.js 1.0.3, Dmitry Chestnykh und Mitwirkende, The Unlicense (Public Domain)
