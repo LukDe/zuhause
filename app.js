@@ -75,8 +75,8 @@ async function blob(sha,cache){if(cache){try{const c=await idb.get('b:'+sha);if(
 const putFile=(path,bytes,msg,sha)=>gh('/contents/'+path,{method:'PUT',body:JSON.stringify({message:'Update',content:b64(bytes),branch:BR,...(sha?{sha}:{})})});
 
 /* ================= Daten & Sync ================= */
-const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge','shophist','pincome','lists','todos','bizparts'];
-const PCOLS=['loans','accounts','vorsorge','budgets','expenses','pincome','biz','rules','lists','todos','bizparts'];            // dürfen privat sein (eigener Schlüssel)
+const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge','shophist','pincome','lists','todos','bizparts','health','acts'];
+const PCOLS=['loans','accounts','vorsorge','budgets','expenses','pincome','biz','rules','lists','todos','bizparts','health'];            // dürfen privat sein (eigener Schlüssel)
 const ALL=['meta',...COLS];
 const S={hh:null};COLS.forEach(c=>S[c]=[]);
 let DATA={},SHA={},FILES={},syncing=null,lastSync=0,syncErr='',me=null,loaded=false;
@@ -218,9 +218,9 @@ function openSheet(html){$('#pan').innerHTML=html;{const h=$('#pan h2'),x=h?.que
 function closeSheet(){scStop();scAsk='';invEnd();$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
 
 /* ================= Haushalt: Mitglieder, Module, Anteile ================= */
-let view='start',sub={geld:'aus',pfl:'p',month:null,past:false,pet:null,pt:'t',week:0,biz:null},pending=false,detail=null,formPhotos=[],formSpec=null,formCol=null,formItem=null,formPriv=false,afterSave=null,cmPhotos=[],newMode=false;
-const DEFMOD={shopping:true,meals:true,docs:true,pets:true,loans:false,accounts:false,vehicles:false,biz:false,assets:false,vorsorge:true};
-const MODN={shopping:'Einkaufsliste',meals:'Essensplan',docs:'Dokumente',pets:'Haustiere',loans:'Kredite & Abzahlungen',accounts:'Konten',vehicles:'Fahrzeuge',biz:'Geschäfte & Firmen',assets:'Gemeinsame Anschaffungen',vorsorge:'Vorsorge (Alter, Notfall, Krankheit)'};
+let view='start',sub={geld:'aus',pfl:'p',month:null,past:false,pet:null,pt:'t',week:0,biz:null},pending=false,detail=null,formPhotos=[],formSpec=null,formCol=null,formItem=null,formPriv=false,formHid={},afterSave=null,cmPhotos=[],newMode=false;
+const DEFMOD={shopping:true,meals:true,docs:true,pets:true,loans:false,accounts:false,vehicles:false,biz:false,assets:false,vorsorge:true,health:true};
+const MODN={shopping:'Einkaufsliste',meals:'Essensplan',docs:'Dokumente',pets:'Haustiere',loans:'Kredite & Abzahlungen',accounts:'Konten',vehicles:'Fahrzeuge',biz:'Geschäfte & Firmen',assets:'Gemeinsame Anschaffungen',vorsorge:'Vorsorge (Alter, Notfall, Krankheit)',health:'Gesundheit'};
 const H=()=>S.hh||{members:[],mods:{}};
 const members=()=>H().members||[];
 const adults=()=>members().filter(m=>m.kind!=='child'&&!m.left);
@@ -363,6 +363,7 @@ function deadlines(lim=60){const o=[];
  if(mod('vehicles'))for(const v of S.vehicles)for(const[k,l]of[['tuev','TÜV'],['service','Inspektion'],['tires','Reifenwechsel']]){const d=daysTo(v[k]);if(d!=null&&d<=45&&d>=-60)o.push({col:'vehicles',it:v,t:l+': '+v.title,d})}
  if(mod('pets'))for(const p of S.pets)for(const[k,l]of[['vacc','Impfung'],['worm','Wurmkur'],['passRab','Tollwutimpfung läuft ab']]){const d=daysTo(p[k]);if(d!=null&&d<=21&&d>=-14)o.push({col:'pets',it:p,t:l+': '+p.name,d})}
  for(const g of S.goals)if(!g.done)for(const m of goalMs(g)){const d=daysTo(m.due);if(!m.done&&d!=null&&d<=14&&d>=-60)o.push({col:'goals',it:g,t:'🎯 '+m.title,d})}
+ if(mod('health'))for(const c of hChk()){const d=daysTo(chkDue(c));if(d<=30)o.push({col:'health',it:c,t:'🔒 '+c.title,d})}
  return o.sort((a,b)=>a.d-b.d)}
 
 /* ================= Bausteine ================= */
@@ -408,7 +409,7 @@ async function goalAdd(g,L){const n0=goalMs(g).length;DATA.todos={...(DATA.todos
 function reGoal(id){const p=$('#pan'),y=p.scrollTop;openDetail('goals',id);p.scrollTop=y;render()}
 /* Wann haben alle Erwachsenen laut Kalender Zeit? Wochenende tagsüber, sonst abends */
 function freeSlots(until){const out=[],A0=adults().map(a=>a.id),lim=until&&until>ymd(new Date())?until:'9999';
- for(let i=1;i<=28&&out.length<3;i++){const d=new Date(today());d.setDate(d.getDate()+i);const k=ymd(d);if(k>lim)break;const we=[0,6].includes(d.getDay());
+ for(let i=1;i<=28&&out.length<3;i++){const d=new Date(today());d.setDate(d.getDate()+i);const k=ymd(d);if(k>lim)break;if(/-(12-2[4-6]|12-31|01-01)$/.test(k))continue;const we=[0,6].includes(d.getDay());
   for(const[a,b]of we?[['10:00','12:00'],['15:00','17:00']]:[['18:30','20:00']]){const s=+pdt(k,a),e=+pdt(k,b);if(S.events.some(x=>+evStart(x)<e&&+evEnd(x)>s&&(!x.allday||(x.away||[]).some(w=>A0.includes(w)))))continue;out.push({d:k,a,b});break}}
  return out}
 const goalEvPre=(g,m)=>({title:m?m.title:g.title,goal:g.id,ms:m?.id||''});
@@ -621,6 +622,7 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('pets')?it('tiere','Haustiere',S.pets.length?esc(S.pets.map(p=>p.name).join(', ')):'noch keine'):'')
  +(mod('meals')?it('essen','Essensplan','Woche planen, Zutaten auf die Einkaufsliste'):'')
  +(mod('docs')?it('dokumente','Dokumente',`${S.docs.length} abgelegt`):'')
+ +(mod('health')?it('gesundheit','Gesundheit','Schlaf, Erholung, Vorsorge-Termine nur für dich, Aktivitäten zusammen'):'')
  +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
  +it('notfall','🆘 Notfall','Notfallmodus, Absprachen, Dokumente und Krisen-Check')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
@@ -675,6 +677,111 @@ function vsStartHint(){if(!mod('vorsorge')||!PKEY||!memberById(me)||memberById(m
 function vsProfileForm(P){const v={...VDEF,...(P||{})},f=(k,l,ph,st)=>`<label class="fld half"><span>${l}</span><input class="inl" type="number" inputmode="decimal" ${st?'step="'+st+'"':''} id="vp_${k}" value="${v[k]!=null&&v[k]!==''?esc(v[k]):''}" placeholder="${ph||''}"></label>`;
  return `<form id="vpf" class="form">${f('netto','Netto pro Monat in €','z. B. 2800')}${f('geburtsjahr','Geburtsjahr','z. B. 1990','1')}${f('rentenalter','Rente mit','67','1')}${f('ziel','Ziel im Alter in % vom Netto','80','1')}${f('notmonate','Notgroschen in Monaten','3–6','1')}${f('rendite','Rendite über Inflation in %','3','0.1')}${f('abzug','Abzüge auf Renten in % (Steuer, KV)','15','1')}${f('leben','Deine Ausgaben pro Monat in € (leer = schätzen)','')}${f('extra','Eigene Ausgaben, die nicht in der App stehen, pro Monat','z. B. Handy, Kleidung')}
  <div class="acts"><button class="btn">Speichern</button></div></form>`}
+/* ================= Gesundheit: Werte nur privat (priv:health), Aktivitäten gemeinsam (acts) =================
+   Eine Web-App darf nicht direkt auf Apple Health / Health Connect zugreifen. Werte kommen über den Health-Export (Datei), einen Kurzbefehl (Zwischenablage) oder von Hand.
+   Ausgewertet wird nur auf dem Gerät und nur im Vergleich mit dem eigenen Normalwert. Bewusst ohne Gewicht und Kalorien. */
+const HD=()=>S.health.filter(x=>x.d&&!x.w).sort((a,b)=>a.d<b.d?-1:1);
+const hSet=()=>({sl:480,ex:150,...(S.health.find(x=>x.id==='set')||{})});
+const hAvg=a=>a.reduce((s,x)=>s+x,0)/a.length,dAdd=(d,n)=>{const x=pd(d);x.setDate(x.getDate()+n);return ymd(x)};
+const hm=m=>{m=Math.round(m);return Math.floor(m/60)+' h '+pad(m%60)+' min'};
+const hVals=(k,to,n)=>{const from=dAdd(to,-n);return HD().filter(x=>x.d>from&&x.d<=to&&num(x[k])>0).map(x=>num(x[k]))};
+function hBase(k,day){const v=hVals(k,dAdd(day,-1),28);if(v.length<7)return null;const m=hAvg(v),sd=Math.sqrt(hAvg(v.map(x=>(x-m)**2)));return{m,sd:Math.max(sd,k==='rhr'?1.5:m*.06),n:v.length}}
+const clamp=(x,a=0,b=100)=>Math.max(a,Math.min(b,x));
+function hSleep(x){if(!num(x.sl))return null;const g=hSet().sl,dur=clamp((x.sl/g-.5)/.5*100),B=HD().filter(y=>y.d<x.d&&y.d>=dAdd(x.d,-14)&&y.bed!=null).map(y=>y.bed).sort((a,b)=>a-b);
+ if(x.bed==null||B.length<5)return Math.round(dur);const med=B[Math.floor(B.length/2)],reg=clamp(100-Math.max(0,Math.abs(x.bed-med)-20)/1.2);return Math.round(dur*.75+reg*.25)}
+function hRecov(x){const P=[],why=[],a=hBase('hrv',x.d),b=hBase('rhr',x.d);
+ if(num(x.hrv)&&a){const z=(x.hrv-a.m)/a.sd;P.push([.45,clamp(55+z*20)]);if(Math.abs(z)>=1)why.push('HRV '+(z>0?'über':'unter')+' deinem Normalwert')}
+ if(num(x.rhr)&&b){const z=(x.rhr-b.m)/b.sd;P.push([.3,clamp(55-z*20)]);if(Math.abs(z)>=1)why.push('Ruhepuls '+(z>0?'höher':'niedriger')+' als sonst')}
+ if(!P.length)return null;const s=hSleep(x);if(s!=null){P.push([.25,s]);if(s<55)why.push('kurze oder unruhige Schlafzeit')}
+ const w=P.reduce((t,p)=>t+p[0],0),v=Math.round(P.reduce((t,p)=>t+p[0]*p[1],0)/w);return{v,why,l:v>=67?'gut erholt':v>=40?'normal':'eher ruhig angehen'}}
+const hWeek=(k,to)=>HD().filter(x=>x.d>dAdd(to,-7)&&x.d<=to).reduce((s,x)=>s+num(x[k]),0);
+function hTips(t){const o=[],s7=hVals('sl',t,7),g=hSet(),ex=hWeek('ex',t),e4=HD().filter(x=>x.d>dAdd(t,-28)&&x.d<=t&&x.ex!=null),b=hBase('rhr',dAdd(t,-2)),r3=HD().filter(x=>x.d>dAdd(t,-3)&&num(x.rhr));
+ if(s7.length>=4){const m=hAvg(s7);o.push(m<g.sl-45?['🌙',`Du schläfst im Schnitt ${hm(m)}, dein Ziel sind ${hm(g.sl)}. Heute eine halbe Stunde früher ins Bett wäre ein guter Anfang.`]:['🌙',`Schlaf passt: im Schnitt ${hm(m)} in den letzten Nächten.`])}
+ const B=HD().filter(x=>x.d>dAdd(t,-14)&&x.bed!=null).map(x=>x.bed);if(B.length>=7){const m=hAvg(B),sd=Math.sqrt(hAvg(B.map(x=>(x-m)**2)));if(sd>60)o.push(['🕙','Deine Zubettgeh-Zeit schwankt um mehr als eine Stunde. Regelmäßigkeit hilft oft mehr als Ausschlafen.'])}
+ if(b&&r3.length>=3&&r3.every(x=>x.rhr>b.m+Math.max(4,b.sd*1.5)))o.push(['❤️','Dein Ruhepuls liegt seit drei Tagen deutlich über deinem Normalwert. Das kann an wenig Schlaf, Stress, Alkohol oder einem Infekt liegen. Gönn dir Ruhe. Bei Beschwerden oder wenn es so bleibt, frag ärztlich nach.']);
+ if(e4.length>=21){const a7=ex/7,a28=hAvg(e4.map(x=>num(x.ex)));if(a28>5&&a7>a28*1.6)o.push(['🏃','Diese Woche war deutlich mehr als gewohnt. Plan einen ruhigen Tag ein.'])}
+ if(e4.length)o.push(ex>=g.ex?['💪',`${Math.round(ex)} Minuten Bewegung in 7 Tagen. Wochenziel erreicht.`]:['🚶',`${Math.round(ex)} von ${g.ex} Minuten Bewegung in 7 Tagen. Es fehlen noch ${Math.round(g.ex-ex)}.`]);return o}
+const ring=(p,col,big,lab)=>{const c=2*Math.PI*26;return `<div class="hrg"><svg viewBox="0 0 64 64" role="img" aria-label="${esc(lab+': '+big)}"><circle cx="32" cy="32" r="26" fill="none" stroke="var(--line)" stroke-width="7"/>${p==null?'':`<circle cx="32" cy="32" r="26" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c*clamp(p)/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/>`}</svg><b>${esc(big)}</b><span>${esc(lab)}</span></div>`};
+function spark(k,t,f,lab,good){const X=HD().filter(x=>x.d>dAdd(t,-28)&&x.d<=t&&num(x[k])>0);if(X.length<2)return '';const v=X.map(x=>num(x[k])),mn=Math.min(...v),mx=Math.max(...v),r=mx-mn||1,t0=+pd(dAdd(t,-27)),W=27*864e5,b=hBase(k,X[X.length-1].d),py=y=>(34-(y-mn)/r*28).toFixed(1),pts=X.map(x=>((+pd(x.d)-t0)/W*296+2).toFixed(1)+','+py(num(x[k])));
+ return `<div class="hsp"><div><b>${esc(lab)}</b><span>${esc(f(v[v.length-1]))}${b?` · normal ${esc(f(b.m))}`:''}</span></div><svg viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true">${b&&b.m>=mn&&b.m<=mx?`<line x1="0" x2="300" y1="${py(b.m)}" y2="${py(b.m)}" stroke="var(--mute)" stroke-dasharray="4 4" stroke-width="1" opacity=".6"/>`:''}<polyline points="${pts.join(' ')}" fill="none" stroke="var(--a)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></div>`}
+/* Vorsorge-Termine: gesetzliche Früherkennung für Erwachsene (Übersicht der Verbraucherzentrale, Stand März 2026) */
+const CHK={check:['Gesundheits-Check-up',36,'ab 35 alle 3 Jahre, von 18 bis 34 einmalig'],zahn:['Zahnarzt-Kontrolle',12,'einmal im Jahr fürs Bonusheft'],haut:['Hautkrebs-Früherkennung',24,'ab 35 alle 2 Jahre'],tet:['Impfung Tetanus und Diphtherie',120,'alle 10 Jahre auffrischen'],gyn:['Gebärmutterhals-Früherkennung',12,'Frauen ab 20 jährlich, ab 35 Kombitest alle 3 Jahre'],brust:['Mammographie',24,'Frauen von 50 bis 75 alle 2 Jahre'],darm:['Darmkrebs-Früherkennung',24,'ab 50, Test oder Darmspiegelung, Abstand je nach Art'],prost:['Prostatakrebs-Früherkennung',12,'Männer ab 45 jährlich'],grippe:['Grippeimpfung',12,'ab 60 oder mit erhöhtem Risiko jährlich'],eigen:['Eigener Termin',12,'z. B. Augen, Blutwerte, Kontrolle']};
+const chkDue=c=>{if(!c.last)return ymd(new Date());const d=pd(c.last);d.setMonth(d.getMonth()+(+c.every||12));return ymd(d)};
+const hChk=()=>S.health.filter(x=>x.c).sort((a,b)=>chkDue(a)<chkDue(b)?-1:1);
+function openChk(id){const c=S.health.find(x=>x.id===id)||{c:'check'},n=!c.id;openSheet(`<h2>${n?'Vorsorge-Termin':esc(c.title)}<button class="x" data-close aria-label="Schließen">×</button></h2><div class="form">${n?`<label class="fld"><span>Was?</span>${selO(Object.entries(CHK).map(([k,v])=>[k,v[0]+' ('+v[2]+')']),'check','id="ck_c"')}</label>`:''}<label class="fld"><span>Bezeichnung</span><input id="ck_t" value="${esc(c.title||CHK.check[0])}"></label><label class="fld half"><span>Zuletzt am (leer = noch nie)</span><input id="ck_l" type="date" value="${esc(c.last||'')}"></label><label class="fld half"><span>Alle … Monate</span><input id="ck_e" inputmode="numeric" value="${esc(c.every||CHK.check[1])}"></label></div><p class="mute wxs">Nur du siehst das. Welche Untersuchung für dich passt, klärst du am besten in der Hausarztpraxis.</p><div class="acts"><button class="btn" data-cksave="${esc(c.id||'')}">Speichern</button>${n?'':`<button class="btn ghost" data-ckdone="${esc(c.id)}">✓ Heute erledigt</button><button class="btn del" data-ckdel="${esc(c.id)}">Löschen</button>`}</div>`)}
+const chkCard=()=>{const C=hChk();return card('Vorsorge-Termine',(C.length?C.map(c=>{const d=daysTo(chkDue(c));return `<div class="row" data-chk="${esc(c.id)}"><div class="t"><b>${esc(c.title)}</b><span>${c.last?'zuletzt '+esc(pd(c.last).toLocaleDateString('de-DE',{month:'long',year:'numeric'})):'noch nie eingetragen'}</span></div>${d<=60?pill(d,'in '+d+' T.'):`<span class="mute">${esc(pd(chkDue(c)).toLocaleDateString('de-DE',{month:'short',year:'numeric'}))}</span>`}</div>`}).join(''):'<p class="mute" style="margin:0">Check-up, Zahnarzt, Hautkrebs-Früherkennung, Impfungen: Die App erinnert dich, wenn etwas fällig wird.</p>')+'<div class="acts"><button class="btn sm" data-chk="">+ Termin</button></div>')};
+/* ---- Import ---- */
+let HIMP='';
+const hSay=t=>{HIMP=t;const e=$('#h_m');if(e)e.textContent=t};
+const hAgg=()=>({st:{},ex:{},hrv:{},rhr:{},vo2:{},sl:{},w:[]});
+const hPut=(o,d,src,v)=>{(o[d]=o[d]||{})[src]=(o[d][src]||0)+v},hList=(o,d,v)=>{(o[d]=o[d]||[]).push(v)};
+const sleepDay=(ms,hour)=>{const d=new Date(ms);return hour>=18?dAdd(ymd(d),1):ymd(d)};
+function hSl(A,s,e,k){if(!(e>s)||e-s>20*36e5)return;const d=sleepDay(e,new Date(e).getHours());hList(A.sl,d,[s,e,k])}
+const union=L=>{let t=0,e0=-1;for(const[s,e]of[...L].sort((a,b)=>a[0]-b[0])){if(e>e0){t+=e-Math.max(s,e0);e0=e}}return t/6e4};
+// Schritte und Training zählen iPhone und Watch doppelt: pro Tag zählt nur die Quelle mit dem höchsten Wert
+function hFinish(A){const D={},g=d=>D[d]=D[d]||{},mx=o=>Math.max(...Object.values(o));for(const d in A.st)g(d).st=Math.round(mx(A.st[d]));for(const d in A.ex)g(d).ex=Math.round(mx(A.ex[d]));for(const k of['hrv','rhr','vo2'])for(const d in A[k])g(d)[k]=Math.round(hAvg(A[k][d])*10)/10;
+ for(const d in A.sl){const L=A.sl[d],x=g(d);x.sl=Math.round(union(L));for(const k of['deep','rem']){const v=Math.round(union(L.filter(y=>y[2]===k)));if(v)x[k]=v}const b=new Date(Math.min(...L.map(y=>y[0]))),w=new Date(Math.max(...L.map(y=>y[1])));x.bed=((b.getHours()*60+b.getMinutes())+720)%1440-720;x.wake=w.getHours()*60+w.getMinutes()}
+ return D}
+async function hStore(A){if(!PKEY){hSay('Erst den privaten Bereich öffnen.');return 0}const D=hFinish(A),c='priv:health',t=Date.now();DATA[c]={...(DATA[c]||{})};let n=0;const old=DATA[c];
+ // Randtage sind unvollständig: ältester Tag der Datei fällt weg, beim Kurzbefehl zählt der größere Wert
+ for(const d in D){if(A.cut&&d<=A.cut)continue;const id='d:'+d,o=old[id]&&!old[id]._del?old[id]:{},v={...D[d]};if(!A.cut){if(num(o.sl)>num(v.sl))for(const k of['sl','deep','rem','bed','wake'])delete v[k];for(const k of['st','ex'])if(num(o[k])>num(v[k]))delete v[k]}old[id]={...o,...v,d,_u:t,_by:me};n++}
+ for(const w of A.w){const id='w:'+w.s;if(!old[id])old[id]={w:1,d:ymd(new Date(w.s)),s:w.s,t:w.t,min:w.min,_u:t,_by:me}}
+ rebuild();await save(c);return n}
+const WT={Walking:'Spaziergang',Hiking:'Wandern',Running:'Laufen',Cycling:'Radfahren',Swimming:'Schwimmen',Yoga:'Yoga',Dance:'Tanzen',SocialDance:'Tanzen',TraditionalStrengthTraining:'Krafttraining',FunctionalStrengthTraining:'Krafttraining',CoreTraining:'Krafttraining',Climbing:'Klettern',Tennis:'Tennis',Badminton:'Badminton',Rowing:'Rudern',Pilates:'Pilates',Elliptical:'Crosstrainer',HighIntensityIntervalTraining:'Intervalltraining'};
+async function zipXml(f){const T=new DataView(await f.slice(Math.max(0,f.size-70000)).arrayBuffer()),base=Math.max(0,f.size-70000);let i=T.byteLength-22;while(i>=0&&T.getUint32(i,true)!==0x06054b50)i--;if(i<0)throw new Error('zip');
+ let cs=T.getUint32(i+12,true),co=T.getUint32(i+16,true);if((co===0xffffffff||cs===0xffffffff)&&i>=20&&T.getUint32(i-20,true)===0x07064b50){const o=Number(T.getBigUint64(i-12,true))-base;cs=Number(T.getBigUint64(o+40,true));co=Number(T.getBigUint64(o+48,true))}
+ const C=new DataView(await f.slice(co,co+cs).arrayBuffer());let p=0,best=null;while(p+46<=C.byteLength&&C.getUint32(p,true)===0x02014b50){const m=C.getUint16(p+10,true),nl=C.getUint16(p+28,true),xl=C.getUint16(p+30,true),cl=C.getUint16(p+32,true),nm0=td.decode(new Uint8Array(C.buffer,p+46,nl));let us=C.getUint32(p+24,true),sz=C.getUint32(p+20,true),of=C.getUint32(p+42,true);
+  for(let q=p+46+nl,z=q+xl;q+4<=z;){const id=C.getUint16(q,true),l=C.getUint16(q+2,true);if(id===1){let r=q+4;if(us===0xffffffff){us=Number(C.getBigUint64(r,true));r+=8}if(sz===0xffffffff){sz=Number(C.getBigUint64(r,true));r+=8}if(of===0xffffffff)of=Number(C.getBigUint64(r,true))}q+=4+l}
+  if(/\.xml$/i.test(nm0)&&!/cda/i.test(nm0)&&(!best||us>best.us))best={m,us,sz,of};p+=46+nl+xl+cl}
+ if(!best)throw new Error('zip');const h=new DataView(await f.slice(best.of,best.of+30).arrayBuffer()),st=best.of+30+h.getUint16(26,true)+h.getUint16(28,true),raw=f.slice(st,st+best.sz);return{s:best.m===8?raw.stream().pipeThrough(new DecompressionStream('deflate-raw')):raw.stream(),size:best.us}}
+async function hFile(f){hSay('Datei wird auf deinem Handy gelesen …');try{const z=/\.xml$/i.test(f.name)?{s:f.stream(),size:f.size}:await zipXml(f),A=hAgg(),cut=dAdd(ymd(new Date()),-400),R=z.s.getReader(),D=new TextDecoder(),re=/<(Record|Workout) ([^>]*)>/g,at=(s,k)=>{const i=s.indexOf(' '+k+'="');if(i<0)return s.startsWith(k+'="')?s.slice(k.length+2,s.indexOf('"',k.length+2)):'';const a=i+k.length+3;return s.slice(a,s.indexOf('"',a))},ms=x=>Date.parse(x.replace(/^(\S+) (\S+) ([+-]\d\d)(\d\d)$/,'$1T$2$3:$4'));
+  let buf='',done=0,last=0;for(;;){const{value,done:fin}=await R.read();if(value){done+=value.length;buf+=D.decode(value,{stream:true})}let m,end=0;re.lastIndex=0;
+   while((m=re.exec(buf))){end=re.lastIndex;const s=m[2],sd=at(s,'startDate');if(sd.slice(0,10)<cut)continue;const d=sd.slice(0,10);if(m[1]==='Workout'){const ty=at(s,'workoutActivityType').replace('HKWorkoutActivityType',''),du=num(at(s,'duration').slice(0,8));if(du>=5)A.w.push({s:ms(sd),t:WT[ty]||'Training',min:Math.round(/^(s|sec)$/.test(at(s,'durationUnit'))?du/60:du)});continue}
+    const ty=at(s,'type'),v=parseFloat(at(s,'value')),src=at(s,'sourceName');
+    if(ty==='HKQuantityTypeIdentifierStepCount')hPut(A.st,d,src,v);else if(ty==='HKQuantityTypeIdentifierAppleExerciseTime')hPut(A.ex,d,src,v);else if(ty==='HKQuantityTypeIdentifierHeartRateVariabilitySDNN')hList(A.hrv,d,v);else if(ty==='HKQuantityTypeIdentifierRestingHeartRate')hList(A.rhr,d,v);else if(ty==='HKQuantityTypeIdentifierVO2Max')hList(A.vo2,d,v);
+    else if(ty==='HKCategoryTypeIdentifierSleepAnalysis'){const k=at(s,'value');if(/Asleep/.test(k))hSl(A,ms(sd),ms(at(s,'endDate')),/Deep/.test(k)?'deep':/REM/.test(k)?'rem':'a')}}
+   buf=end?buf.slice(end):buf;const lt=buf.lastIndexOf('<');if(lt>0&&buf.length>2e5)buf=buf.slice(lt);if(fin)break;if(done-last>5e6){last=done;hSay('Gelesen: '+Math.min(99,Math.round(done/(z.size||done)*100))+' %');await new Promise(r=>setTimeout(r))}}
+  A.cut=cut;const n=await hStore(A);hSay(n?n+' Tage übernommen.':'In der Datei waren keine passenden Werte aus dem letzten Jahr.')}catch(e){hSay('Die Datei konnte nicht gelesen werden. Es muss die Datei „Export.zip“ aus der Health-App sein.')}}
+const MONN=['jan','feb','mär','apr','mai','jun','jul','aug','sep','okt','nov','dez'];
+function hDate(s){s=String(s).trim();let m=s.match(/^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d):(\d\d))?/);if(m)return new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));m=s.match(/^(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{2,4})(?:\D+(\d{1,2}):(\d\d))?/);if(m)return new Date(+m[3]<100?2000+ +m[3]:+m[3],m[2]-1,+m[1],+(m[4]||0),+(m[5]||0));m=s.toLowerCase().match(/^(\d{1,2})\.\s?([a-zä]{3})[a-zä]*\.?\s(\d{4})(?:\D+(\d{1,2}):(\d\d))?/);if(m&&MONN.indexOf(m[2])>=0)return new Date(+m[3],MONN.indexOf(m[2]),+m[1],+(m[4]||0),+(m[5]||0));return null}
+function hNum(s){s=String(s).trim().replace(/[^\d.,-].*$/,'');if(/^\d{1,3}([.,]\d{3})+$/.test(s))return +s.replace(/[.,]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return parseFloat(s)}
+const HK={schritte:'st',steps:'st',training:'ex',bewegung:'ex',hrv:'hrv',ruhepuls:'rhr',schlaf:'sl',vo2:'vo2',vo2max:'vo2'};
+async function hText(t){const A=hAgg();let n=0;for(const l of String(t).split(/\r?\n/)){const p=l.split(';').map(x=>x.trim()),k=HK[(p[0]||'').toLowerCase()];if(!k||p.length<3)continue;const d=hDate(p[1]);if(!d||isNaN(d))continue;const ds=ymd(d);
+  if(k==='sl'){const e=hDate(p[2]);if(!e){const v=hNum(p[2]);if(v>0){const m=v<=24?v*60:v;(A.slx=A.slx||{})[ds]=m;n++}continue}if(/wach|awake|im bett|in bed/i.test(p[3]||''))continue;hSl(A,+d,+e,/tief|deep/i.test(p[3]||'')?'deep':/rem/i.test(p[3]||'')?'rem':'a');n++;continue}
+  const v=hNum(p[2]);if(!(v>0))continue;n++;if(k==='st'||k==='ex')hPut(A[k],ds,'k',v);else hList(A[k],ds,v)}
+ if(!n){hSay('In der Zwischenablage liegen keine Werte aus dem Kurzbefehl.');return}const X=A.slx;delete A.slx;const c=await hStore(A);if(X){for(const d in X){const o=S.health.find(x=>x.id==='d:'+d)||{};await put('priv:health','d:'+d,{...o,d,sl:Math.round(X[d])})}}hSay((c||Object.keys(X||{}).length)+' Tage übernommen.')}
+function openHman(){const d=ymd(new Date()),x=S.health.find(y=>y.id==='d:'+d)||{};openSheet(`<h2>Von Hand eintragen<button class="x" data-close aria-label="Schließen">×</button></h2><div class="form"><label class="fld"><span>Tag</span><input id="hm_d" type="date" value="${d}"></label>${[['sl','Schlaf in Stunden',x.sl?String(Math.round(x.sl/6)/10).replace('.',','):''],['ex','Bewegung in Minuten',x.ex||''],['st','Schritte',x.st||''],['rhr','Ruhepuls',x.rhr||''],['hrv','HRV in ms',x.hrv||'']].map(([k,l,v])=>`<label class="fld half"><span>${l}</span><input id="hm_${k}" inputmode="decimal" value="${esc(v)}"></label>`).join('')}</div><div class="acts"><button class="btn" data-hman>Speichern</button></div>`)}
+const hImpCard=()=>`<details class="card"${HD().length?'':' open'}><summary><b>Werte holen</b></summary><p id="h_m" role="status" style="font-weight:600">${esc(HIMP)}</p>
+ <p><b>1. Einmalig: alles aus der Health-App</b><br>Health → dein Profilbild → „Alle Gesundheitsdaten exportieren“ → in Dateien sichern. Dann hier auswählen. Enthält auch die Werte der Apple Watch. Die Datei bleibt auf dem Handy, übernommen werden nur Tageswerte.</p><div class="acts"><label class="btn sm">Export-Datei wählen<input type="file" accept=".zip,.xml,application/zip,text/xml" hidden data-hfile></label></div>
+ <p style="margin-top:16px"><b>2. Danach: Kurzbefehl auf dem iPhone</b><br>Der Kurzbefehl kopiert die letzten Tage, hier tippst du auf „Einfügen“.</p><div class="acts"><button class="btn sm" data-hclip>Aus Zwischenablage einfügen</button></div>
+ <details><summary class="mute">So legst du den Kurzbefehl an (etwa 10 Minuten)</summary><ol class="steps"><li>Kurzbefehle-App → „+“ → Aktion <b>„Health-Messungen suchen“</b>.</li><li>Typ <b>Ruhepuls</b>, Startdatum in den letzten 7 Tagen.</li><li>Aktion <b>„Mit jedem wiederholen“</b>, darin <b>„Text“</b> mit <code>ruhepuls;Startdatum;Wert</code>. Startdatum und Wert setzt du als Variable des Wiederholungsobjekts ein, beim Datum Format <b>ISO 8601</b>.</li><li>Dasselbe für <code>hrv</code> (Herzfrequenzvariabilität), <code>schritte</code> und <code>training</code> (Trainingsminuten), bei den letzten beiden nach Tag gruppieren.</li><li>Für Schlaf (Schlafanalyse): <code>schlaf;Startdatum;Enddatum;Wert</code>.</li><li>Am Ende alle Wiederholungsergebnisse in einen <b>„Text“</b> und dann <b>„In Zwischenablage kopieren“</b>.</li></ol><p class="mute">Die Namen der Aktionen können je nach iOS etwas anders lauten. Fang ruhig nur mit Ruhepuls an.</p></details>
+ <p style="margin-top:16px"><b>3. Ohne Watch oder mit Android</b></p><div class="acts"><button class="btn ghost sm" data-hmanopen>Von Hand eintragen</button></div>
+ <div class="form" style="margin-top:14px"><label class="fld half"><span>Schlafziel in Stunden</span><input inputmode="decimal" data-hset="sl" value="${esc(String(hSet().sl/60).replace('.',','))}"></label><label class="fld half"><span>Bewegung pro Woche (Min.)</span><input inputmode="numeric" data-hset="ex" value="${hSet().ex}"></label></div>
+ <p class="mute wxs">Die WHO empfiehlt Erwachsenen 150 bis 300 Minuten moderate Bewegung pro Woche.</p>${HD().length?'<div class="acts"><button class="btn ghost sm" data-hwipe>Alle Gesundheitswerte löschen</button></div>':''}</details>`;
+const FEEL=['😫','😕','😐','🙂','😄'];
+function healthMe(){if(!PKEY)return card('🔒 Nur für dich','<p>Gesundheitswerte liegen ausschließlich in deinem privaten Bereich, verschlüsselt mit deinem eigenen Passwort. Öffne ihn zuerst.</p><a class="btn" href="#haushalt">Privaten Bereich öffnen</a>');const D=HD(),t=ymd(new Date()),x=[...D].reverse().find(y=>num(y.sl)||num(y.hrv)||num(y.rhr)||y.ex!=null),td0=S.health.find(y=>y.id==='d:'+t);
+ const feel=card('Wie fühlst du dich heute?',`<div class="hfe">${FEEL.map((f,i)=>`<button data-feel="${i+1}" class="${td0?.feel===i+1?'on':''}" aria-label="${i+1} von 5">${f}</button>`).join('')}</div>`);
+ if(!x)return card('🔒 Deine Gesundheit',`<p>Schlaf, Erholung und Bewegung auf einen Blick, verglichen mit deinem eigenen Normalwert. Nur du siehst das, verschlüsselt mit deinem privaten Passwort.</p><p class="mute" style="margin:0">Hol zuerst deine Werte, unten steht wie.</p>`)+hImpCard()+feel+chkCard();
+ const r=hRecov(x),s=hSleep(x),ex=hWeek('ex',t),g=hSet(),need=Math.max(0,7-Math.max(hVals('hrv',dAdd(x.d,-1),28).length,hVals('rhr',dAdd(x.d,-1),28).length)),old=daysTo(x.d)<-1;
+ return card('🔒 '+(x.d===t?'Heute':fd(x.d)),`<div class="hrs">${ring(r?.v,r&&r.v<40?'var(--coral)':'var(--ok)',r?String(r.v):'–','Erholung')}${ring(s,'#6c8fd6',num(x.sl)?Math.floor(x.sl/60)+':'+pad(x.sl%60):'–','Schlaf')}${ring(ex/g.ex*100,'#e09a2c',String(Math.round(ex)),'Min. in 7 Tagen')}</div><p style="margin:10px 0 0"><b>${r?esc(r.l[0].toUpperCase()+r.l.slice(1)):need?`Noch ${need} Tage mit Ruhepuls oder HRV, dann kennt die App deinen Normalwert.`:'Für die Erholung fehlen Ruhepuls oder HRV.'}</b>${r?.why.length?' <span class="mute">'+esc(r.why.join(', '))+'</span>':''}</p>${old?`<p class="mute wxs">Letzte Werte vom ${esc(fd(x.d))}. Unten neu holen.</p>`:''}`)
+ +card('Was auffällt',hTips(t).map(([i,m])=>`<p style="margin:0 0 8px;display:flex;gap:10px"><span style="flex:none;width:1.5em">${i}</span><span>${esc(m)}</span></p>`).join('')||'<p class="mute" style="margin:0">Noch zu wenig Daten.</p>')
+ +feel+card('Letzte 4 Wochen',spark('sl',t,hm,'Schlaf')+spark('rhr',t,v=>Math.round(v)+' Schläge','Ruhepuls')+spark('hrv',t,v=>Math.round(v)+' ms','HRV')+spark('st',t,v=>Math.round(v).toLocaleString('de-DE'),'Schritte')+spark('vo2',t,v=>v.toFixed(1).replace('.',','),'Cardiofitness (VO₂max)'))
+ +chkCard()+hImpCard()+'<p class="mute wxs" style="padding:0 6px">Die Zahlen vergleichen dich nur mit dir selbst. Sie sind keine Diagnose und ersetzen keinen Arztbesuch.</p>'}
+/* ---- Zusammen aktiv: bewusst ohne Rangliste ---- */
+const ACT={spazieren:['🚶','Spaziergang'],wandern:['🥾','Wandern'],rad:['🚲','Radfahren'],laufen:['🏃','Laufen'],schwimmen:['🏊','Schwimmen'],yoga:['🧘','Yoga oder Dehnen'],kraft:['🏋️','Krafttraining'],tanzen:['💃','Tanzen'],sport:['🏸','Sport und Spiel'],auszeit:['🌿','Auszeit in der Natur']};
+const actK=t=>Object.keys(ACT).find(k=>ACT[k][1]===t)||({Spaziergang:'spazieren',Radfahren:'rad',Schwimmen:'schwimmen',Yoga:'yoga',Pilates:'yoga',Tanzen:'tanzen',Krafttraining:'kraft',Tennis:'sport',Badminton:'sport'})[t]||'sport';
+const monday=()=>{const d=new Date(today());d.setDate(d.getDate()-(d.getDay()+6)%7);return ymd(d)};
+function healthUs(){const mo=monday(),t=ymd(new Date()),A0=[...S.acts].sort((a,b)=>(b.date+(b.ts||0)).localeCompare(a.date+(a.ts||0))),W=A0.filter(a=>a.date>=mo),Z=W.filter(a=>(a.who||[]).length>1),goal=+S.hh.actgoal||3,mins=Z.reduce((s,a)=>s+num(a.min),0),dog=mod('pets')?S.petLog.filter(l=>l.type==='gassi'&&l.date>=mo).length:0;
+ const past=S.events.filter(e=>e.act&&+evEnd(e)<Date.now()&&e.d1>=dAdd(t,-7)&&!S.acts.some(a=>a.ev===e.id)),plan=S.events.filter(e=>e.act&&+evEnd(e)>=Date.now()).sort((a,b)=>evStart(a)-evStart(b));
+ const mine=PKEY?S.health.filter(x=>x.w&&x.d>=dAdd(t,-7)&&!S.acts.some(a=>a.hs===x.s)).sort((a,b)=>b.s-a.s).slice(0,4):[];
+ const F=freeSlots('');
+ return card('Diese Woche zusammen',`<div class="gp"><div class="bar"><i style="width:${clamp(Z.length/goal*100)}%"></i></div><b>${Z.length} von ${goal}</b></div><p class="mute" style="margin:6px 0 0">${Z.length>=goal?'Wochenziel erreicht. Schön! ':''}${mins?mins+' Minuten gemeinsam aktiv.':'Noch nichts eingetragen.'}${dog?' Dazu '+dog+'× Gassi.':''}</p><div class="acts"><button class="btn" data-new="acts">+ Aktivität</button><button class="btn ghost sm" data-actgoal>Ziel: ${goal}× pro Woche</button></div>`)
+ +(past.length?card('Habt ihr das gemacht?',past.map(e=>`<div class="row"><div class="t"><b>${esc(e.title)}</b><span>${esc(fd(e.d1))}</span></div><button class="btn sm" data-actyes="${esc(e.id)}">Ja</button><button class="btn ghost sm" data-actno="${esc(e.id)}">Nein</button></div>`).join('')):'')
+ +card('Verabreden',(plan.length?plan.map(evRow).join(''):'')+(F.length?`<p class="mute" style="margin:${plan.length?10:0}px 0 6px">Laut Kalender habt ihr da nichts vor:</p><div class="chips">${F.map(f=>`<button class="chip" data-actslot="${f.d}|${f.a}|${f.b}">${esc(fd(f.d))} ${f.a}</button>`).join('')}</div>`:'<p class="mute" style="margin:0">In den nächsten Wochen ist laut Kalender kein freier Termin zu sehen.</p>'))
+ +(mine.length?card('Von deiner Watch',`<p class="mute" style="margin:0 0 6px">Nur du siehst das. Beim Teilen gehen nur Art, Tag und Dauer in den gemeinsamen Bereich.</p>`+mine.map(x=>`<div class="row"><div class="t"><b>${ACT[actK(x.t)][0]} ${esc(x.t)}</b><span>${esc(fd(x.d))} · ${x.min} Min.</span></div><button class="btn ghost sm" data-actshare="${x.s}">Waren zusammen</button></div>`).join('')):'')
+ +card('Zuletzt',A0.length?A0.slice(0,15).map(a=>row('acts',a,(ACT[a.type]||['🏃'])[0]+' '+(a.title||(ACT[a.type]||['','Aktivität'])[1]),`${esc(fd(a.date))}${num(a.min)?' · '+num(a.min)+' Min.':''} · ${esc((a.who||[]).map(nm).join(' und '))}`,'',null)).join(''):empty('Spaziergang, Wandern, Tanzen … was euch guttut.'))}
+V.gesundheit=()=>`<div class="seg"><button data-hs="i" class="${sub.hs!=='z'?'on':''}">🔒 Ich</button><button data-hs="z" class="${sub.hs==='z'?'on':''}">Zusammen</button></div>`+(sub.hs==='z'?healthUs():healthMe());
+
 V.vorsorge=()=>{const isAd=memberById(me)&&memberById(me).kind!=='child';let h='';
  const shared=S.vorsorge.filter(x=>x.kind==='teilen'&&memberById(x.who));
  if(!PKEY)h+=card('🔒 Deine Vorsorge ist privat',`<p>Einkommen, Rente, Rücklagen und Versicherungen gehen nur dich etwas an. Darum liegen dein Profil und dein Check im <b>privaten Bereich</b> – mit eigenem Passwort verschlüsselt. Die anderen im Haushalt sehen davon nichts, außer du teilst die Ampel.</p><a class="btn" href="#haushalt">Privaten Bereich öffnen oder einrichten</a>`);
@@ -1211,8 +1318,8 @@ async function rekey(){const msg=t=>{$('#rk_msg').textContent=t};const p=$('#rk_
  catch(e){KEY=oK;MAC=oM;msg('Abgebrochen – es wurde nichts Altes gelöscht. Bitte erneut versuchen.')}}
 
 /* ================= Render ================= */
-const T={start:'',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',trennung:'Auszug & Trennung',willkommen:'Willkommen',vorsorge:'Vorsorge',privat:'Mein Bereich',importe:'Importe',listen:'Planen'};
-const SUBV=['import','notfall','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
+const T={start:'',gesundheit:'Gesundheit',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',trennung:'Auszug & Trennung',willkommen:'Willkommen',vorsorge:'Vorsorge',privat:'Mein Bereich',importe:'Importe',listen:'Planen'};
+const SUBV=['import','gesundheit','vorsorge','privat','importe','notfall','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
 function header(){
  $('#htitle').textContent=KEY&&S.hh&&me?(view==='start'?'Hallo '+nm(me):T[view]||'Zuhause'):'Zuhause';
  $('#hsub').textContent=S.hh?hhName().toLowerCase()+(syncErr?' · '+(syncErr==='offline'?'offline':'⚠ '+syncErr):''):'zuhause';
@@ -1250,7 +1357,7 @@ function render0(){
  if(!loaded&&!S.hh){m.innerHTML='<div class="card"><p class="mute">Entschlüssele eure Daten …</p></div>';return}
  if(!S.hh){m.innerHTML=setupHTML();return}
  if(!me||!memberById(me)){m.innerHTML=whoHTML();return}
- const v=V[view]&&(!{kredite:'loans',konten:'accounts',anschaffungen:'assets',fahrzeuge:'vehicles',geschaefte:'biz',tiere:'pets',essen:'meals',dokumente:'docs'}[view]||mod({kredite:'loans',konten:'accounts',anschaffungen:'assets',fahrzeuge:'vehicles',geschaefte:'biz',tiere:'pets',essen:'meals',dokumente:'docs'}[view]))?V[view]:V.start;
+ const v=V[view]&&(!{kredite:'loans',konten:'accounts',anschaffungen:'assets',fahrzeuge:'vehicles',geschaefte:'biz',tiere:'pets',essen:'meals',dokumente:'docs',gesundheit:'health'}[view]||mod({kredite:'loans',konten:'accounts',anschaffungen:'assets',fahrzeuge:'vehicles',geschaefte:'biz',tiere:'pets',essen:'meals',dokumente:'docs',gesundheit:'health'}[view]))?V[view]:V.start;
  const ta=$('#chatin'),draft=ta?{v:ta.value,s:ta.selectionStart,f:document.activeElement===ta}:null;
  m.innerHTML=v();
  if(view==='chat'){const t2=$('#chatin');if(draft&&t2){t2.value=draft.v;if(draft.f){t2.focus();t2.setSelectionRange(draft.s,draft.s)}}chatAfterRender()}else chatBadge();
@@ -1309,6 +1416,7 @@ const SPEC={
  assets:()=>[{k:'title',l:'Was?',r:1},{k:'date',l:'Gekauft am',t:'date',half:1},{k:'price',l:'Preis in €',t:'num',half:1},{k:'contrib',l:'Wer hat wie viel bezahlt (€)',t:'pct',o:A(),unit:'€'},
   {k:'value',l:'Heutiger Wert in € (optional)',t:'num',half:1},{k:'warranty',l:'Garantie bis',t:'date',half:1},{k:'note',l:'Notiz',t:'area'}],
  pets:()=>[{k:'name',l:'Name',r:1},{k:'species',l:'Tierart',d:'Hund'},{k:'care',l:'Darf nicht allein bleiben (Warnung im Kalender)',t:'check',d:true}],
+ acts:()=>[{k:'type',l:'Was habt ihr gemacht?',t:'select',o:Object.entries(ACT).map(([k,[i,l]])=>[k,i+' '+l]),d:'spazieren'},{k:'title',l:'Eigener Name (optional)'},{k:'date',l:'Wann?',t:'date',half:1,d:ymd(new Date())},{k:'min',l:'Wie lange? (Minuten)',t:'num',half:1},{k:'who',l:'Wer war dabei?',t:'multi',o:ALLM(),d:adults().map(a=>a.id)},{k:'note',l:'Notiz',t:'area'}],
  petItems:()=>[{k:'name',l:'Name',r:1,ph:'So heißt es auf der Packung'},{k:'art',l:'Art',t:'select',o:Object.entries(PART).map(([k,[i,l]])=>[k,i+' '+l]),d:'futter'},{k:'dose',l:'Wie viel? (laut Packung oder Tierarzt)'},{k:'when',l:'Wann? (z. B. morgens, bei Gewitter)'},{k:'note',l:'Notiz (z. B. Abstand, worauf achten)',t:'area'}],
  petLog:()=>[{k:'pet',l:'Tier',t:'select',o:S.pets.map(p=>[p.id,p.name])},{k:'type',l:'Was?',t:'select',o:[...Object.entries(PLT).map(([k,[i,l]])=>[k,i+' '+l]),...(formItem?.type==='mittel'?[['mittel',plT(formItem)]]:[])]},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},{k:'time',l:'Uhrzeit',t:'time',half:1,d:nowHM()},{k:'value',l:'Wert (kg bei Gewicht, Minuten bei Gassi)',t:'num'},{k:'text',l:'Notiz',t:'area'}],
  meals:()=>[{k:'date',l:'Tag',t:'date',half:1,r:1,d:ymd(new Date())},{k:'slot',l:'Mahlzeit',t:'select',half:1,o:Object.entries(SLOT),d:'abend'},{k:'title',l:'Gericht',r:1},{k:'cook',l:'Wer kocht?',t:'select',o:[['','offen'],...ALLM(),['alle','Zusammen']]},{k:'ingredients',l:'Zutaten (mit Komma trennen)',t:'area'},{k:'note',l:'Rezept / Link / Notiz',t:'area'}],
@@ -1316,10 +1424,10 @@ const SPEC={
   {k:'beitrag',l:'Beitrag pro Monat in €',t:'num',half:1},{k:'wert',l:'Wert / Guthaben heute in €',t:'num',half:1,ifin:['art',VCAP]},{k:'rente',l:'Erwartete Rente pro Monat in € (laut letzter Mitteilung)',t:'num',ifin:['art',VRENTE]},
   {k:'summe',l:'Leistung in € (BU-Rente pro Monat bzw. Versicherungssumme)',t:'num',ifin:['art',['bu','rlv','unfall','pflege']]},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},{k:'until',l:'Läuft bis',t:'date',half:1,ifin:['art',['bu','rlv','kvz','pflege','unfall']]},{k:'note',l:'Notiz',t:'area'}],
  docs:()=>[{k:'title',l:'Dokument',r:1},{k:'emerg',l:'📌 Notfall-Dokument (immer griffbereit, auch offline)',t:'check'},{k:'kind',l:'Bereich',t:'select',o:DOCK.map(k=>[k,k])},{k:'owner',l:'Gehört',t:'select',o:[['alle','Allen'],...ALLM(),...(mod('pets')?S.pets.map(p=>[p.id,p.name]):[])]},...BIZF(),{k:'expires',l:'Gültig bis / Garantie bis',t:'date',half:1},{k:'remind',l:'Erinnern (Tage vorher)',t:'num',half:1,d:30},{k:'note',l:'Notiz',t:'area'}]};
-const NEWT={lists:'Neue Liste',expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',petItems:'Futter oder Mittel',meals:'Essen planen',docs:'Neues Dokument',vorsorge:'Neue Vorsorge'};
+const NEWT={lists:'Neue Liste',expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',petItems:'Futter oder Mittel',acts:'Gemeinsame Aktivität',meals:'Essen planen',docs:'Neues Dokument',vorsorge:'Neue Vorsorge'};
 const NOPH=['budgets','income','recurring','biz','pets','accounts'];
 function openForm(col,item,pre){
- formCol=col;formItem=item||null;formSpec=SPEC[col]();formPhotos=[...(item?.photos||[])];formPriv=!!item?._priv;const v={...(pre||{}),...(item||{})};if(item?._priv)v.priv=true;if(col==='expenses'&&num(v.amount)<0){v.amount=Math.abs(num(v.amount));v.refund=true}
+ formCol=col;formItem=item||null;formHid=!item&&pre&&(pre.ms||pre.act)?{...(pre.ms?{ms:pre.ms}:{}),...(pre.act?{act:pre.act}:{})}:{};formSpec=SPEC[col]();formPhotos=[...(item?.photos||[])];formPriv=!!item?._priv;const v={...(pre||{}),...(item||{})};if(item?._priv)v.priv=true;if(col==='expenses'&&num(v.amount)<0){v.amount=Math.abs(num(v.amount));v.refund=true}
  openSheet(`<h2>${item?'Bearbeiten':NEWT[col]}<button class="x" data-close aria-label="Schließen">×</button></h2>${col==='expenses'&&!item?`<label class="btn ghost sm" id="scanlab" style="margin-bottom:10px">📷 Bon auslesen <input type="file" accept="image/*" capture="environment" hidden data-scanform></label>`:''}<form class="form" id="frm">${formSpec.map(f=>field(f,v[f.k])).join('')}</form>
  ${!NOPH.includes(col)?`<div class="ph" id="fph">${phHTML(formPhotos,true)}</div>${upBtns(['contracts','docs','loans','assets','vehicles','vorsorge'].includes(col))}`:''}
  <div class="acts"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-close>Abbrechen</button>${col==='petItems'&&item?`<button class="btn del" data-pitdel="${esc(item.id)}">Entfernen</button>`:''}</div>`);
@@ -1340,7 +1448,7 @@ async function saveForm(){
  const base=formItem?{...formItem}:{by:me,ts:Date.now()},id=formItem?.id||uid(),col=formCol,after=afterSave,target=priv?'priv:'+col:col,old=formItem?colOf(col,formItem):null;
  if(formPhotos.some(p=>!!p.k!==priv)){toast('Fotos bitte nach dem Umstellen auf privat/gemeinsam neu hinzufügen.');return}
  const fx=formCol==='expenses'?formExtra:null,extra=fx?{vat:fx.vat,items:fx.items,ocr:true}:{};
- closeSheet();toast('Gespeichert');const rec={...base,...o,...extra,photos:formPhotos};await put(target,id,rec);if(col==='lists'){listChanged(id);if(!formItem){if(rec.kind==='shop'){sub.geld='ein';sub.slist=id;location.hash='geld'}else{sub.list=id;location.hash='listen'}render()}}if(col==='budgets')setTimeout(autoSort,200);if(col==='goals'&&!formItem)setTimeout(()=>openDetail('goals',id),60);if(old&&old!==target)await del(old,id);if(col==='biz'&&priv&&old==='biz')await bizToPriv(id);if(fx){formExtra=fx;await learnRule(rec);formExtra=null}if(after)after()}
+ closeSheet();toast('Gespeichert');const rec={...base,...formHid,...o,...extra,photos:formPhotos};await put(target,id,rec);if(col==='lists'){listChanged(id);if(!formItem){if(rec.kind==='shop'){sub.geld='ein';sub.slist=id;location.hash='geld'}else{sub.list=id;location.hash='listen'}render()}}if(col==='budgets')setTimeout(autoSort,200);if(col==='goals'&&!formItem)setTimeout(()=>openDetail('goals',id),60);if(old&&old!==target)await del(old,id);if(col==='biz'&&priv&&old==='biz')await bizToPriv(id);if(fx){formExtra=fx;await learnRule(rec);formExtra=null}if(after)after()}
 
 // Geschäft wurde privat: seine bisher gemeinsam gespeicherten Ausgaben/Einnahmen und Anteile mitnehmen
 async function bizToPriv(bid){for(const[id,v]of Object.entries(DATA.bizparts||{}))if(!v._del&&v.biz===bid){await put('priv:bizparts',id,v);await del('bizparts',id)}
@@ -1486,6 +1594,7 @@ function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F
  if(col==='biz'){add('Art',it.kind);add('Beteiligt',(it.owners||[]).map(nm).join(', '))}
  if(col==='assets'){add('Gekauft',fd(it.date));add('Preis',money(it.price));add('Wert heute',it.value?money(it.value):'');const c=it.contrib||{},t=Object.values(c).reduce((s,v)=>s+num(v),0);if(t)add('Gehört',Object.entries(c).filter(([,v])=>num(v)).map(([k,v])=>nm(k)+' '+Math.round(num(v)/t*100)+' %').join(', '));add('Garantie bis',fd(it.warranty))}
  if(col==='pets'){add('Tierart',it.species);add('Betreuung',it.care!==false?'darf nicht allein bleiben':'kann allein bleiben')}
+ if(col==='acts'){add('Wann',fd(it.date));if(num(it.min))add('Dauer',num(it.min)+' Minuten');add('Dabei',(it.who||[]).map(nm).join(', '))}
  if(col==='petLog'){add('Tier',nm(it.pet));add('Wann',fd(it.date)+' '+(it.time||''));add('Von',nm(it.by));if(num(it.value))add('Wert',String(it.value).replace('.',',')+(it.type==='gewicht'?' kg':' Min.'));add('Notiz',it.text)}
  if(col==='meals'){add('Wann',fd(it.date)+', '+(SLOT[it.slot]||''));add('Kocht',nm(it.cook)||'offen');add('Zutaten',it.ingredients)}
  if(col==='docs'){add('Bereich',it.kind);add('Gehört',nm(it.owner));add('Geschäft',bz(it.biz));if(it.expires){const n=daysTo(it.expires);add('Gültig bis',fd(it.expires)+(n!=null?(n<0?' (abgelaufen)':' (in '+n+' Tagen)'):''))}}
@@ -1503,7 +1612,7 @@ function potPays(bu){const m=POTM||curMonth(),L=S.expenses.filter(e=>!e.settle&&
   <div class="iopts">${selO(pots.map(b=>[b.id,(b._x?(b._priv?'→ privat: 🔒 ':'→ gemeinsam: 👥 '):(b._priv?'🔒 ':''))+b.name]),bu.id,`data-pmv="${esc(e.id)}"`)}${selO([['','Ohne Bankkonto'],...accs.filter(a=>pv||!a._priv).map(a=>[a.id,(a._priv?'🔒 ':'')+a.title]),['+new','+ Neues Bankkonto (z. B. PayPal) …']],e.acc||'',`data-pacc="${esc(e.id)}"`)}${ca>0?`<button class="btn ghost sm" data-refund="${esc(e.id)}">↩ Geld zurück</button>`:''}${pv||bpMine(e,me)?bpBtn(e):''}</div></div>`}).join('')}
 function openDetail(col,id){
  const it=S[col].find(x=>x.id===id);if(!it)return;
- const title=col==='budgets'?it.name:col==='pets'?it.name:col==='expenses'&&it.settle?'Ausgleich':col==='petLog'?plT(it):it.title;
+ const title=col==='budgets'?it.name:col==='pets'?it.name:col==='expenses'&&it.settle?'Ausgleich':col==='petLog'?plT(it):col==='acts'?(ACT[it.type]||['🏃'])[0]+' '+(it.title||(ACT[it.type]||['','Aktivität'])[1]):it.title;
  const inp=(id2,ph,btn,lab)=>`<span style="display:flex;gap:8px;width:100%"><input id="${id2}" inputmode="decimal" placeholder="${ph}" class="inl" style="flex:1"><button class="btn" ${btn}>${lab}</button></span>`;
  const extra=col==='chores'&&!it.closed?`<button class="btn" data-done="${esc(id)}">✓ Erledigt</button>`:col==='goals'&&it.kind==='geld'&&!it.done?inp('payin','Betrag in €','data-payin','Einzahlen'):col==='accounts'?inp('balin','Neuer Kontostand in €','data-balin','Aktualisieren'):col==='loans'?inp('restin','Aktuelle Restschuld in €','data-restin','Aktualisieren'):'';
  openSheet(`<h2>${it._priv?'🔒 ':''}${esc(title)}<button class="x" data-close aria-label="Schließen">×</button></h2>${facts(col,it)}
@@ -2211,7 +2320,7 @@ document.addEventListener('click',async e=>{
  if('done' in d){e.stopPropagation();if(detail)closeSheet();await completeChore(d.done);return}
  if('fix' in d){const[s,en,who]=d.fix.split(':'),a=new Date(+s),b=new Date(+en);openForm('events',null,{title:'Betreuung',d1:ymd(a),t1:ft(a),d2:ymd(b),t2:ft(b),care:Object.fromEntries((who||'').split(',').filter(Boolean).map(x=>[x,'sitter']))});return}
  if('new' in d){const pre={};if(d.preBiz)pre.biz=d.preBiz;if(d.prePriv)pre.priv=true;openForm(d.new,null,pre);return}
- if('open' in d){const[c,id]=d.open.split(':');if(c==='budgets')POTM=t.closest('[data-pmon]')?.dataset.pmon||null;openDetail(c,id);return}
+ if('open' in d){const[c,id]=d.open.split(':');if(c==='health'){openChk(d.open.slice(7));return}if(c==='budgets')POTM=t.closest('[data-pmon]')?.dataset.pmon||null;openDetail(c,id);return}
  if('close' in d){closeSheet();return}
  if('save' in d){saveForm();return}
  if('edit' in d){const it=S[detail.col].find(x=>x.id===detail.id),c=detail.col;closeSheet();openForm(c,it);return}
@@ -2244,6 +2353,21 @@ document.addEventListener('click',async e=>{
   closeSheet();setTimeout(()=>openForm('expenses',null,pre),120);return}
  if('copyamt' in d){try{await navigator.clipboard.writeText(d.copyamt);toast(d.copyamt+' € kopiert – jetzt in Wero oder der Banking-App einfügen')}catch{toast(d.copyamt+' €')}return}
  if('ortmap' in d)return;
+ if('hs' in d){sub.hs=d.hs;render();return}
+ if('feel' in d){const k=ymd(new Date()),o=S.health.find(x=>x.id==='d:'+k)||{};await put('priv:health','d:'+k,{...o,d:k,feel:+d.feel});return}
+ if('chk' in d){openChk(d.chk);return}
+ if('cksave' in d){const o=S.health.find(x=>x.id===d.cksave)||{c:$('#ck_c')?.value||'eigen'},v={...o,title:$('#ck_t').value.trim()||CHK[o.c]?.[0]||'Termin',last:$('#ck_l').value||'',every:Math.max(1,Math.round(num($('#ck_e').value))||12)};closeSheet();toast('Gespeichert');await put('priv:health',o.id||'c:'+uid(),v);return}
+ if('ckdone' in d){const o=S.health.find(x=>x.id===d.ckdone);closeSheet();if(o){toast('Erledigt. Nächstes Mal '+pd(chkDue({...o,last:ymd(new Date())})).toLocaleDateString('de-DE',{month:'long',year:'numeric'}));await put('priv:health',o.id,{...o,last:ymd(new Date())})}return}
+ if('ckdel' in d){const o=S.health.find(x=>x.id===d.ckdel);closeSheet();if(o){const r={...o},w=del('priv:health',o.id);toastA('Gelöscht: '+o.title,'Rückgängig',()=>put('priv:health',o.id,r));await w}return}
+ if('hclip' in d){try{const x=await navigator.clipboard.readText();hSay('Wird übernommen …');await hText(x)}catch{hSay('Kein Zugriff auf die Zwischenablage. Tipp nochmal und erlaube das Einfügen.')}return}
+ if('hmanopen' in d){openHman();return}
+ if('hman' in d){const k=$('#hm_d').value;if(!k)return;const o={...(S.health.find(x=>x.id==='d:'+k)||{}),d:k};for(const f of['sl','ex','st','rhr','hrv']){const v=$('#hm_'+f).value.trim();if(v==='')continue;const n=hNum(v);if(!(n>=0))continue;o[f]=f==='sl'?Math.round(n*60):n}closeSheet();toast('Gespeichert');await put('priv:health','d:'+k,o);return}
+ if('hwipe' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Wirklich alles löschen?';return}const c='priv:health',u=Date.now();DATA[c]={...DATA[c]};for(const k in DATA[c])if(/^[dw]:/.test(k))DATA[c][k]={_del:1,_u:u};HIMP='';rebuild();toast('Werte gelöscht');await save(c);return}
+ if('actgoal' in d){const g=(+S.hh.actgoal||3)%7+1;await put('meta','household',{...S.hh,actgoal:g});return}
+ if('actslot' in d){const[k,a,b]=d.actslot.split('|');openForm('events',null,{title:'Zusammen: Spaziergang',d1:k,t1:a,d2:k,t2:b,act:'spazieren'});return}
+ if('actyes' in d){const e=S.events.find(x=>x.id===d.actyes);if(e)await put('acts',uid(),{type:e.act==='1'?'spazieren':e.act,title:e.title.replace(/^Zusammen: /,''),date:e.d1,min:e.allday?'':Math.round((evEnd(e)-evStart(e))/6e4),who:adults().map(a=>a.id),ev:e.id,by:me,ts:Date.now()});return}
+ if('actno' in d){const e=S.events.find(x=>x.id===d.actno);if(e)await put('events',e.id,{...e,act:''});return}
+ if('actshare' in d){const x=S.health.find(y=>y.w&&String(y.s)===d.actshare);if(x){toast('Geteilt');await put('acts',uid(),{type:actK(x.t),title:x.t,date:x.d,min:x.min,who:adults().map(a=>a.id),hs:x.s,by:me,ts:Date.now()})}return}
  if('gms' in d){await gmsToggle(d.gms);return}
  if('gme' in d){openGms(d.gme);return}
  if('gmsave' in d){await gmSave(d.gmsave);return}
@@ -2475,6 +2599,9 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-nfready]')){localStorage.setItem('nfready',el.checked?'1':'0');nfSig='';if(el.checked)nfSync();else nfPut({plan:null});toast(el.checked?'Bereit für den Notfallmodus':'Angaben aus dem Notfallmodus gelöscht');return}
  if(el.matches('[data-np]')){const n={...(H().nplan||{})},k=el.dataset.np,v=el.value.trim();if(k.startsWith('tel:'))n.tel={...(n.tel||{}),[k.slice(4)]:v};else n[k]=v;await put('meta','household',{...S.hh,nplan:n});nfSync();toast('Gespeichert');return}
  if(el.id==='ln_by'){$('#ln_nw').style.display=el.value==='ext'?'':'none';const p=$('#ln_pay');if(p)p.style.display=el.value==='me'?'':'none';return}
+ if(el.matches('[data-hfile]')){const f=el.files?.[0];el.value='';if(f)await hFile(f);return}
+ if(el.matches('[data-hset]')){const k=el.dataset.hset,v=hNum(el.value);if(v>0)await put('priv:health','set',{...hSet(),[k]:k==='sl'?Math.round(clamp(v,4,12)*60):Math.round(v)});return}
+ if(el.id==='ck_c'){const c=CHK[el.value];$('#ck_t').value=c[0];$('#ck_e').value=c[1];return}
  if(el.id==='pas_i'){$('#pas_n').style.display=el.value?'none':'';return}
  if(el.matches('[data-offl]')){lsS('offl',el.checked?'1':'0');return}
  if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}

@@ -172,6 +172,15 @@ Unter Planen → Listen: **Checklisten** (z. B. „Vor dem Urlaub“) mit Datum,
 
 Planen → Ziele. Nach dem Anlegen schlägt die App passende Schritte vor (nach Stichworten, ohne Internet) und verteilt sie bis zum Zieldatum. Der Fortschritt ergibt sich aus den abgehakten Meilensteinen, bei Sparzielen aus dem Betrag. Termine lassen sich mit Ziel und Schritt verknüpfen, freie Zeiten schlägt die App aus eurem Kalender vor. Fällige Schritte erscheinen unter „Fristen“, in der Kalenderdatei und in der Morgen-Erinnerung.
 
+## Gesundheit
+
+Mehr → Gesundheit. Zwei getrennte Bereiche:
+
+- **Ich:** Schlaf, Erholung, Bewegung und Vorsorge-Termine. Liegt nur im privaten Bereich (eigener Schlüssel). Ausgewertet wird auf dem Gerät, immer im Vergleich mit dem eigenen Normalwert der letzten 28 Tage (ab 7 Tagen). Erholung = HRV 45 %, Ruhepuls 30 %, Schlaf 25 %. Keine Diagnose, bewusst ohne Gewicht und Kalorien.
+- **Zusammen:** gemeinsame Aktivitäten mit Wochenziel, ohne Rangliste. Aus den privaten Werten wird nur geteilt, was man einzeln antippt (Art, Tag, Dauer).
+
+Eine Web-App darf nicht direkt auf Apple Health oder Health Connect zugreifen. Werte kommen über den Export der Health-App (ZIP, wird nur auf dem Gerät gelesen, letzte 400 Tage), über einen Kurzbefehl in die Zwischenablage oder von Hand. Zeilenformat: `ruhepuls;2026-01-31;58`, `hrv;…`, `schritte;…`, `training;…`, `schlaf;Start;Ende;Phase`.
+
 ## Haustiere
 
 - **Tagebuch:** Gassi, Futter usw. mit einem Tipp. × löscht einen Eintrag (mit „Rückgängig“), Antippen ändert Uhrzeit und Notiz. Kurz hintereinander doppelt eingetragen fragt die App nach.
