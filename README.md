@@ -167,7 +167,7 @@ Unter Planen → Listen: **Checklisten** (z. B. „Vor dem Urlaub“) mit Datum,
 
 ## Benachrichtigungen
 
-Mehr → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: erst zum Home-Bildschirm hinzufügen, ab iOS 16.4).
+Mehr → Haushalt & Einstellungen → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: erst zum Home-Bildschirm hinzufügen, ab iOS 16.4).
 
 - Die App legt Meldungen verschlüsselt in `push/` im privaten Daten-Repo ab. Der Job `.github/workflows/push.yml` (Vorlage im Ordner `datenrepo/`) reicht sie stündlich bzw. sofort an eure Geräte weiter – Ende-zu-Ende verschlüsselt (Web Push). Den Inhalt kann nur die App auf euren Geräten lesen.
 - Die App versucht, den Job selbst ins Daten-Repo zu legen. Dafür braucht der Zugangsschlüssel zusätzlich **Workflows: Read and write**. Sonst die zwei Dateien (`push.yml`, `push.mjs`) von Hand ablegen.

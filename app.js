@@ -566,7 +566,7 @@ V.pflichten=()=>{
  +(dn.length?card('Erledigt (einmalig)',dn.slice(-10).reverse().map(c=>row('chores',c,c.title,'erledigt '+esc(fd(c.last))+' von '+esc(nm(c.lastBy)),'',c.lastBy)).join('')):'')+`<button class="btn fab" data-new="chores">+ Pflicht</button>`};
 
 V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="dot" style="opacity:0"></span><div class="t"><b>${t}</b><span>${s}</span></div>›</div>`;
- return pushCard()+card('Mehr',it('listen','📝 Listen','Checklisten (z. B. vor dem Urlaub) und Einkaufslisten für später')+it('privat','🔒 Mein Bereich','Konto, eigene Ausgaben, Anteil am Haushalt – nur für dich')+it('importe','Import-Verlauf & Doppelte','Was wurde wohin übernommen? Rückgängig, Doppelte prüfen')+it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
+ return card('Mehr',it('listen','📝 Listen','Checklisten (z. B. vor dem Urlaub) und Einkaufslisten für später')+it('privat','🔒 Mein Bereich','Konto, eigene Ausgaben, Anteil am Haushalt – nur für dich')+it('importe','Import-Verlauf & Doppelte','Was wurde wohin übernommen? Rückgängig, Doppelte prüfen')+it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
  +(mod('loans')?it('kredite','Kredite & Abzahlungen',`${S.loans.length} · Restschuld ${money(S.loans.filter(l=>!l._priv).reduce((s,l)=>s+loanState(l).rest,0))}`):'')
  +(mod('accounts')?it('konten','Konten',`${S.accounts.length} Konten`):'')
  +(mod('assets')?it('anschaffungen','Gemeinsame Anschaffungen',`${S.assets.length} Dinge`):'')
@@ -578,7 +578,7 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
  +it('notfall','🆘 Notfall','Notfallmodus, Absprachen, Dokumente und Krisen-Check')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
- +it('haushalt','Haushalt & Einstellungen','Personen, Handy verbinden, Module, Sicherheit'))};
+ +it('haushalt','Haushalt & Einstellungen','Personen, Handy verbinden, Benachrichtigungen, Module, Sicherheit'))+(PUSHHERE===null?'':pushHint())};
 
 // ---- Vorsorge: Alter, Armut/Notfall, Krankheit & Risiken. Profil und Beträge privat, teilbar nur als Ampel ----
 const VART={grv:['Gesetzliche Rente','alter'],bav:['Betriebsrente','alter'],riester:['Riester-Rente','alter'],ruerup:['Rürup-/Basisrente','alter'],privrv:['Private Rentenversicherung','alter'],depot:['ETF-/Fonds-Sparplan, Depot','alter'],immo:['Immobilie / Sonstiges fürs Alter','alter'],
@@ -924,6 +924,7 @@ V.haushalt=()=>{const ms=members(),wk=true;
  <div class="acts"><a class="btn ghost sm" href="#trennung">Jemand zieht aus / Trennung …</a></div>`)
  +card('🆘 Notfall-Infos',`<p class="mute">Erscheint unter Notfall und ist immer offline verfügbar.</p><textarea class="inl" id="hh_emerg" data-hhd2="emerg" rows="6" style="width:100%" placeholder="Notfallkontakte, Hausarzt, Kinderarzt, Tierarzt, Versicherungsnummern, Allergien, Ersatzschlüssel bei …">${esc(H().emerg||'')}</textarea>`)
  +card('Module',`<p class="mute">Schaltet ein, was ihr braucht. Ausgeschaltete Bereiche verschwinden, die Daten bleiben erhalten.</p>${Object.keys(DEFMOD).map(k=>`<label class="chk"><input type="checkbox" data-mod="${k}"${mod(k)?' checked':''}> ${esc(MODN[k])}</label>`).join('')}`)
+ +pushCard()
  +extCard()
  +card('🔒 Mein privater Bereich',PKEY?`<p>Offen. Private Kredite, Konten und Vorsorge sind mit deinem eigenen Passwort verschlüsselt – die anderen können sie nicht lesen, auch nicht mit dem Haushalts-Passwort.</p><div class="acts"><button class="btn ghost" data-privclose>Schließen & vom Gerät entfernen</button></div>`
   :`<p class="mute">Für Dinge, die nur dich etwas angehen (eigene Schulden, eigenes Konto, Vorsorge). Eigenes Passwort, mind. 12 Zeichen. Vergessen = Daten weg.</p><div class="form"><label class="fld half"><span>Passwort</span><input id="pv_pw" type="password" autocomplete="off"></label><label class="fld half"><span>Wiederholen (nur beim Anlegen)</span><input id="pv_pw2" type="password" autocomplete="off"></label><label class="chk"><input type="checkbox" id="pv_keep" checked> Auf diesem Gerät geöffnet lassen</label></div><div class="acts"><button class="btn" data-privopen>Öffnen</button><button class="btn ghost" data-privnew>Neu anlegen</button></div><p id="pv_msg" style="color:var(--coral);font-weight:600"></p>`)
@@ -1263,10 +1264,10 @@ async function pushEnableHere(){if(!pushCan()){toast(/iphone|ipad/i.test(navigat
 async function pushOffHere(){const path=await idb.get('pushsub').catch(()=>null);try{const reg=await navigator.serviceWorker.ready;const sb=await reg.pushManager.getSubscription();await sb?.unsubscribe()}catch{}
  if(path&&FILES[path]){try{await gh('/contents/'+path,{method:'DELETE',body:JSON.stringify({message:'Update',sha:FILES[path],branch:BR})});delete FILES[path]}catch{}}await idb.set('pushsub',null);toast('Auf diesem Gerät aus');render()}
 let PUSHHERE=null;async function pushHereState(){const p=await idb.get('pushsub').catch(()=>null);PUSHHERE=!!(p&&FILES[p]);return PUSHHERE}
-function pushHint(){if(pushReady()&&PUSHHERE)return '';return card('🔔 Erinnerungen aufs Handy',`<p class="mute" style="margin:0 0 8px">Für Listen mit Datum, Aufgaben und den Chat.</p><a class="btn ghost sm" href="#mehr">Einrichten</a>`)}
+function pushHint(){if(pushReady()&&PUSHHERE)return '';return card('🔔 Erinnerungen aufs Handy',`<p class="mute" style="margin:0 0 8px">Für Listen mit Datum, Aufgaben und den Chat.</p><button class="btn ghost sm" data-topush>Einrichten</button>`)}
 function pushCard(){const job=!!FILES['.github/workflows/push.yml'],devs=Object.keys(FILES).filter(p=>p.startsWith('push/subs/')).length,ios=/iphone|ipad/i.test(navigator.userAgent);
  const pr=S.hh?.push?.prefs?.[me]||{};
- return card('🔔 Benachrichtigungen',`<p class="mute" style="margin:0 0 8px">Erinnerungen für Listen mit Datum, Aufgaben, die dir jemand gibt, Chat und morgens, was heute fällig ist. Läuft über euer eigenes privates Daten-Repo – Inhalte sind verschlüsselt.</p>
+ return card('<span id="pushc">🔔 Benachrichtigungen</span>',`<p class="mute" style="margin:0 0 8px">Erinnerungen für Listen mit Datum, Aufgaben, die dir jemand gibt, Chat und morgens, was heute fällig ist. Läuft über euer eigenes privates Daten-Repo – Inhalte sind verschlüsselt.</p>
   ${!pushCan()?`<div class="note">${ios&&!standalone()?'Auf dem iPhone geht das nur, wenn die App über <b>Teilen → Zum Home-Bildschirm</b> installiert ist und von dort geöffnet wird (ab iOS 16.4).':'Dieser Browser unterstützt keine Benachrichtigungen. Auf Android in Chrome oder Firefox öffnen.'}</div>`:
    `<p><b>Dieses Gerät:</b> ${PUSHHERE?'an ✓':'aus'} · ${devs} Gerät${devs===1?'':'e'} im Haushalt angemeldet</p><div class="acts">${PUSHHERE?`<button class="btn ghost sm" data-pushtest>Test schicken</button><button class="btn ghost sm" data-pushoff>Hier ausschalten</button>`:`<button class="btn" data-pushon>Auf diesem Gerät einschalten</button>`}</div>`}
   ${S.hh?.push?.k&&!job?`<div class="note"><b>Noch ein Schritt (einmalig):</b> Der Versand-Job konnte nicht ins Daten-Repo geschrieben werden, weil der Zugangsschlüssel dafür keine Berechtigung hat. Entweder beim Schlüssel auf GitHub zusätzlich <b>Workflows: Read and write</b> erlauben und dann <button class="btn sm" data-pushjob>Nochmal versuchen</button> – oder die zwei Dateien aus dem Ordner <code>datenrepo/.github</code> dieser App (push.yml und push.mjs) selbst ins Repo <code>zuhause-daten</code> legen.</div>`:''}
@@ -2051,6 +2052,7 @@ document.addEventListener('click',async e=>{
   closeSheet();setTimeout(()=>openForm('expenses',null,pre),120);return}
  if('copyamt' in d){try{await navigator.clipboard.writeText(d.copyamt);toast(d.copyamt+' € kopiert – jetzt in Wero oder der Banking-App einfügen')}catch{toast(d.copyamt+' €')}return}
  if('ortmap' in d)return;
+ if('topush' in d){location.hash='haushalt';setTimeout(()=>$('#pushc')?.scrollIntoView({block:'center'}),150);return}
  if('inv' in d){invStart();return}
  if('invp' in d){inv1(d.invp);return}
  if('inv2' in d){inv2();return}
