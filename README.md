@@ -151,6 +151,7 @@ Unter Mehr → Haushalt das Modul „Geschäfte“ einschalten und beliebig viel
 
 - Beim Kontoauszug erkennt die App Umsätze am Namen des Geschäfts oder an eigenen Stichwörtern. Sonst bei einer Zeile „🏢 Geschäft“ tippen.
 - Geschäftsumsätze laufen nicht in die Haushaltsabrechnung, nicht in die Töpfe und nicht in „Mein Bereich“.
+- **Anteilige Kosten:** Bei einer Zahlung (Topf → Zahlung → „🏢 Anteil Geschäft“) oder im Geschäft unter „Anteilige Kosten“ einen Prozentsatz festlegen, z. B. 50 % vom Handy oder 100 % der eigenen Hälfte vom Internet. Regeln gelten über den Namen, wahlweise nur für einen bestimmten Betrag oder ab einem Datum, und wirken auch rückwirkend. Der Ausgleich im Haushalt ändert sich dadurch nicht. Zuordnungen zu einem privaten Geschäft liegen im privaten Bereich.
 - Pro Geschäft: Ergebnis im Monat und im Jahr, Kategorien, offene Auslagen und ein CSV-Export (z. B. für die Steuerberatung).
 
 Beim Import werden Unterkonten (Pockets, Spaces, Tagesgeld) und Umbuchungen aufs eigene Konto als „interne Umbuchung“ erkannt und nicht als Ausgabe gezählt. Die Kategorie-Spalte der Bank hilft beim Einsortieren in die Töpfe.
