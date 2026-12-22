@@ -1955,7 +1955,7 @@ document.addEventListener('click',async e=>{
  if('impcancel' in d){IMP=null;render();return}
  if('impgo' in d){t.disabled=true;try{await impGo()}finally{t.disabled=false}return}
  if('qclose' in d)closeSheet();
- if('plq' in d){const[pid,ty]=d.plq.split(':');if(ty==='gassi'||ty==='futter'){toast((PLT[ty]||['',''])[1]+' eingetragen');await put('petLog',uid(),{pet:pid,type:ty,date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()})}else openForm('petLog',null,{pet:pid,type:ty});return}
+ if('plq' in d){const[pid,ty]=d.plq.split(':');if(ty==='gassi'||ty==='futter'){const wh=(S.pets.find(x=>x.id===pid)?.name||'Tier')+': '+(PLT[ty]||['',''])[1]+' um '+nowHM()+' eingetragen';if('qclose' in d){sub.pet=pid;sub.pt='t';if(view==='tiere')render();else location.hash='tiere'}toast(wh);await put('petLog',uid(),{pet:pid,type:ty,date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()})}else openForm('petLog',null,{pet:pid,type:ty});return}
  if('delpet' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await del('pets',d.delpet);sub.pet=null;return}
  if('wk' in d){sub.week+= +d.wk;render();return}
  if('meal' in d){openForm('meals',null,{date:d.meal});return}
