@@ -578,7 +578,7 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
  +it('notfall','🆘 Notfall','Notfallmodus, Absprachen, Dokumente und Krisen-Check')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
- +it('haushalt','Haushalt & Einstellungen','Personen, Handy verbinden, Benachrichtigungen, Module, Sicherheit'))+(PUSHHERE===null?'':pushHint())};
+ +it('haushalt','Haushalt & Einstellungen','Personen, Handy verbinden, Benachrichtigungen, Module, Sicherheit'))+(PUSHHERE===null?(pushHereState().then(()=>{if(view==='mehr')render()}),''):pushHint())};
 
 // ---- Vorsorge: Alter, Armut/Notfall, Krankheit & Risiken. Profil und Beträge privat, teilbar nur als Ampel ----
 const VART={grv:['Gesetzliche Rente','alter'],bav:['Betriebsrente','alter'],riester:['Riester-Rente','alter'],ruerup:['Rürup-/Basisrente','alter'],privrv:['Private Rentenversicherung','alter'],depot:['ETF-/Fonds-Sparplan, Depot','alter'],immo:['Immobilie / Sonstiges fürs Alter','alter'],
