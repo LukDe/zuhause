@@ -168,6 +168,10 @@ Beim Import werden Unterkonten (Pockets, Spaces, Tagesgeld) und Umbuchungen aufs
 
 Unter Planen → Listen: **Checklisten** (z. B. „Vor dem Urlaub“) mit Datum, wer was macht und Erinnerung am Vorabend und am Morgen. Nach dem Abhaken lässt sich eine Liste für nächstes Mal aufheben. **Einkaufslisten für später** (z. B. „Nach dem Urlaub“) stehen im Einkauf-Tab neben der normalen Liste – mit einem Tag, ab dem eingekauft wird, und einem Knopf, der alles in die Einkaufsliste übernimmt. Mehrere Einträge auf einmal: einen pro Zeile einfügen.
 
+## Ziele
+
+Planen → Ziele. Nach dem Anlegen schlägt die App passende Schritte vor (nach Stichworten, ohne Internet) und verteilt sie bis zum Zieldatum. Der Fortschritt ergibt sich aus den abgehakten Meilensteinen, bei Sparzielen aus dem Betrag. Termine lassen sich mit Ziel und Schritt verknüpfen, freie Zeiten schlägt die App aus eurem Kalender vor. Fällige Schritte erscheinen unter „Fristen“, in der Kalenderdatei und in der Morgen-Erinnerung.
+
 ## Haustiere
 
 - **Tagebuch:** Gassi, Futter usw. mit einem Tipp. × löscht einen Eintrag (mit „Rückgängig“), Antippen ändert Uhrzeit und Notiz. Kurz hintereinander doppelt eingetragen fragt die App nach.
