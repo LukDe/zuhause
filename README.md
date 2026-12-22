@@ -11,7 +11,10 @@ Anpassbare Haushalts-App für Paare, Familien und WGs, mit Kindern und Haustiere
 - Die App liegt hier (GitHub Pages). **Eure Daten liegen getrennt davon in einem privaten Repo** (z. B. `zuhause-daten`).
 - Alles wird **auf dem Handy verschlüsselt**, bevor es hochgeladen wird: AES-256-GCM mit einem Schlüssel aus eurem Haushalts-Passwort (Argon2id, 64 MB, 3 Durchläufe). Fotos und PDFs werden ebenfalls verschlüsselt.
 - GitHub sieht nur unlesbare Dateien. Wer das Passwort nicht kennt, kann nichts lesen. Das gilt auch für euch: **Passwort vergessen = Daten weg.**
-- Die App nutzt keine Tracker und keine fremden Server oder Schriften. Sie spricht nur mit `api.github.com`, festgelegt per Content-Security-Policy.
+- Die App nutzt keine Tracker und keine fremden Schriften. Ohne weiteres Zutun spricht sie nur mit `api.github.com`. Welche Adressen überhaupt möglich sind, legt die Content-Security-Policy fest.
+- **Dienste von außen** sind aus, bis sie auf dem jeweiligen Gerät eingeschaltet werden (Haushalt → Dienste von außen). Der Dienst sieht dann die IP-Adresse und die Web-Adresse der App.
+  - *Wetter und Warnungen:* `api.brightsky.dev` (Daten: Deutscher Wetterdienst). Übertragen wird ein auf 0,1 Grad gerundeter Ort (etwa 10 km). Kein Alarm im Hintergrund, dafür gibt es NINA.
+  - *Produktnamen beim Barcode-Scan:* Open Food Facts und Schwesterseiten (Daten: ODbL). Übertragen wird nur die Barcode-Nummer. Einmal erkannte oder selbst benannte Produkte merkt sich der Haushalt verschlüsselt und fragt nicht erneut. Das Kamerabild bleibt auf dem Gerät (zxing-wasm in `vendor/`).
 - **Privater Bereich:** Jede Person kann eigene Kredite, Konten und ihre Vorsorge mit einem zusätzlichen, eigenen Passwort verschlüsseln. Die anderen können diese Daten nicht lesen, auch nicht mit dem Haushalts-Passwort.
 - **Auf dem Gerät:** Die App ist mit Face ID bzw. Fingerabdruck (Passkey) oder einer PIN gesperrt und sperrt sich nach 10 Minuten im Hintergrund. Nach 10 falschen PINs wird das Gerät zurückgesetzt.
 - Dateinamen im Repo sind verschleiert, jede Datei ist kryptografisch an ihren Zweck gebunden. Das Haushalts-Passwort lässt sich jederzeit ändern, dabei wird alles neu verschlüsselt.

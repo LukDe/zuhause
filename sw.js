@@ -1,11 +1,11 @@
 // Offline-Hülle der App + Hintergrund-Aktualisierung.
 // Daten von api.github.com werden hier nie im Klartext gespeichert – nur die verschlüsselten Dateien.
-const C='zuhause-v48';
+const C='zuhause-v49';
 const CORE=['./','index.html','app.js','manifest.webmanifest','vendor/argon2.umd.min.js','notfall.html','notfall.js','notfall.webmanifest','vendor/qrcode.min.js','vendor/jsqr.min.js',
  'fonts/poppins-latin-400-normal.woff2','fonts/poppins-latin-600-normal.woff2','fonts/poppins-latin-700-normal.woff2','fonts/lilita-one-latin-400-normal.woff2',
  'icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
 // Belegerkennung (ca. 9 MB) – damit Bons auch ohne Internet gelesen werden können
-const OCR=['vendor/ocr/tesseract.min.js','vendor/ocr/worker.min.js','vendor/ocr/core/tesseract-core-simd-lstm.wasm.js','vendor/ocr/core/tesseract-core-lstm.wasm.js','vendor/ocr/lang/deu.traineddata.gz'];
+const OCR=['vendor/zxing-reader.js','vendor/zxing_reader.wasm','vendor/ocr/tesseract.min.js','vendor/ocr/worker.min.js','vendor/ocr/core/tesseract-core-simd-lstm.wasm.js','vendor/ocr/core/tesseract-core-lstm.wasm.js','vendor/ocr/lang/deu.traineddata.gz'];
 self.addEventListener('install',e=>{e.waitUntil((async()=>{const c=await caches.open(C);await c.addAll(CORE);try{await c.addAll(OCR)}catch{}})());self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;

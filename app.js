@@ -215,7 +215,7 @@ function readForm(spec){const o={};for(const f of spec){const e=document.getElem
 function applyIf(){for(const f of formSpec||[]){const w=$(`#pan [data-k="${f.k}"]`);if(!w)continue;let show=true;
  if(f.if){const e=document.getElementById('f_'+f.if[0]);show=!!e&&(e.type==='checkbox'?(e.checked?'on':'')===f.if[1]:e.value===f.if[1])}if(f.ifin){const e=document.getElementById('f_'+f.ifin[0]);show=!!e&&f.ifin[1].includes(e.value)}if(f.ifn){const e=document.getElementById('f_'+f.ifn[0]);if(e&&e.value===f.ifn[1])show=false}if(f.ifnot){const e=document.getElementById('f_'+f.ifnot);show=!(e&&e.checked)}if(f.ifnot2){const e=document.getElementById('f_'+f.ifnot2);if(e&&e.checked)show=false}w.classList.toggle('hide',!show)}}
 function openSheet(html){$('#pan').innerHTML=html;{const h=$('#pan h2'),x=h?.querySelector('.x');if(h&&x&&$('#pan input:not([type=checkbox]):not([type=file]):not(.secret),#pan textarea')&&!h.querySelector('[data-mic]')){const b=document.createElement('button');b.type='button';b.className='x mic';b.dataset.mic='1';b.setAttribute('aria-label','Sprechen');b.textContent='🎤';h.insertBefore(b,x)}}$('#sheet').classList.remove('hide');document.body.style.overflow='hidden'}
-function closeSheet(){$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
+function closeSheet(){scStop();scAsk='';$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
 
 /* ================= Haushalt: Mitglieder, Module, Anteile ================= */
 let view='start',sub={geld:'aus',pfl:'p',month:null,past:false,pet:null,pt:'t',week:0,biz:null},pending=false,detail=null,formPhotos=[],formSpec=null,formCol=null,formItem=null,formPriv=false,afterSave=null,cmPhotos=[],newMode=false;
@@ -396,11 +396,99 @@ const card=(t,b,extra='')=>`<div class="card"><h2>${t}${extra}</h2>${b}</div>`;
 
 /* ================= Ansichten ================= */
 const V={};
+/* ================= Dienste von außen: Wetter (Bright Sky / DWD) und Produktnamen (Open Food Facts) =================
+   Beides ist aus, bis es auf DIESEM Gerät eingeschaltet wird. Beim Wetter geht nur ein auf 0,1 Grad gerundeter Ort raus, beim Nachschlagen nur die Barcode-Nummer. */
+const lsG=k=>{try{return localStorage.getItem(k)}catch{return null}},lsS=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}};
+const extGet=async(u,ms=9000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{return await fetch(u,{signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'})}finally{clearTimeout(t)}};
+const wxLoc=()=>{try{const x=JSON.parse(lsG('wx')||'null');return x&&isFinite(x.la)&&isFinite(x.lo)?x:null}catch{return null}};
+let WX=null,wxBusy=false,wxTry=0,wxOpen='';
+const wxD=()=>{if(!WX)try{WX=JSON.parse(lsG('wxd')||'null')}catch{}return WX};
+function wxOn(la,lo){lsS('wx',JSON.stringify({la:Math.round(la*10)/10,lo:Math.round(lo*10)/10}));WX=null;lsS('wxd',null);wxTry=0;wxLoad();render()}
+function wxOff(v){lsS('wx',v);WX=null;lsS('wxd',null);render()}
+async function wxLoad(){const L=wxLoc();if(!L||wxBusy||document.hidden||navigator.onLine===false)return;const D=wxD(),n=Date.now();
+ if(D&&n-D.at<30*6e4&&!D.aerr&&!D.werr)return;if(n-wxTry<2*6e4)return;wxTry=n;wxBusy=true;
+ const h=new Date(n);h.setMinutes(0,0,0);const q=`lat=${L.la.toFixed(1)}&lon=${L.lo.toFixed(1)}&tz=Europe/Berlin`;
+ const[w,a]=await Promise.all([
+  extGet(`https://api.brightsky.dev/weather?${q}&date=${h.toISOString().slice(0,16)}Z&last_date=${new Date(+h+27*36e5).toISOString().slice(0,16)}Z`).then(async r=>{if(r.status===404)return{no:1};if(!r.ok)throw 0;return{w:(await r.json()).weather.map(x=>({t:+new Date(x.timestamp),c:x.temperature,mm:x.precipitation,p:x.precipitation_probability,k:x.condition,i:x.icon,g:x.wind_gust_speed}))}}).catch(()=>null),
+  extGet(`https://api.brightsky.dev/alerts?${q}`).then(async r=>{if(r.status===404)return{no:1};if(!r.ok)throw 0;const j=await r.json();return{n:j.location?.name_short||j.location?.name||'',a:(j.alerts||[]).filter(x=>x.status!=='test').map(x=>({id:String(x.id),s:x.severity,h:x.headline_de||x.event_de||'Wetterwarnung',d:x.description_de||'',i:x.instruction_de||'',on:+new Date(x.onset),ex:x.expires?+new Date(x.expires):0}))}}).catch(()=>null)]);
+ wxBusy=false;if(JSON.stringify(wxLoc())!==JSON.stringify(L))return;const o=wxD()||{};
+ WX={at:w?n:o.at||0,w:w?w.w||[]:o.w||[],no:w?!!w.no:!!o.no,werr:!w,aat:a?n:o.aat||0,a:a?a.a||[]:o.a||[],n:a?a.n||'':o.n||'',ano:a?!!a.no:!!o.ano,aerr:!a};
+ lsS('wxd',JSON.stringify(WX));if(view==='start'||view==='haushalt')render()}
+const WXI={'clear-day':'☀️','clear-night':'🌙','partly-cloudy-day':'🌤️','partly-cloudy-night':'☁️',cloudy:'☁️',fog:'🌫️',wind:'💨',rain:'🌧️',sleet:'🌨️',snow:'🌨️',hail:'🌨️',thunderstorm:'⛈️'};
+const WXS={minor:['Wetterwarnung',1],moderate:['Markantes Wetter',2],severe:['Unwetterwarnung',3],extreme:['Extremes Unwetter',4]};
+const wxH=t=>{const d=new Date(t),m=ymd(d)!==ymd(new Date());return(m?'morgen ':'')+d.getHours()+' Uhr'};
+// Niederschlag gilt beim DWD für die Stunde VOR dem Zeitstempel, die Stunde ab h steht also im Eintrag h+1
+function wxText(W,now=Date.now()){const h0=Math.floor(now/36e5)*36e5,by=new Map(W.map(x=>[x.t,x])),S=[];
+ for(let i=0;i<12;i++){const t=h0+i*36e5,r=by.get(t+36e5),c=by.get(t);if(!r)break;S.push({t,mm:r.mm||0,c:c?.c??r.c,k:r.k,wet:r.k==='thunderstorm'||((r.mm||0)>=.2&&(r.p==null||r.p>=30))})}
+ if(S.length<3)return null;const what=s=>s.k==='thunderstorm'?'Gewitter':['snow','sleet'].includes(s.k)?'Schnee':s.k==='hail'?'Hagel':'Regen',f=S[0].wet,i=S.findIndex(s=>s.wet!==f);let r;
+ if(!f)r=i<0?`Die nächsten ${S.length} Stunden bleibt es trocken.`:`Trocken bis etwa ${wxH(S[i].t)}, danach ${what(S[i])}.`;
+ else if(i<0){const b=[...S].sort((a,b)=>a.mm-b.mm)[0];r=`${what(S[0])} fast durchgehend. Am wenigsten gegen ${wxH(b.t)}.`}
+ else{const j=S.findIndex((s,x)=>x>i&&s.wet);r=`${what(S[0])} bis etwa ${wxH(S[i].t)}, dann trocken${j>0?' bis etwa '+wxH(S[j].t):''}.`}
+ const x=S.findIndex(s=>s.c>=25);let hot='';if(x===0){const e=S.findIndex(s=>s.c<25);hot=`Über 25 °C${e>0?' bis etwa '+wxH(S[e].t):''}`}else if(x>0)hot=`Ab etwa ${wxH(S[x].t)} über 25 °C`;
+ return{r,hot}}
+function wxAlerts(D){const n=Date.now(),A=D.a.filter(x=>!x.ex||x.ex>n).sort((a,b)=>(WXS[b.s]?.[1]||0)-(WXS[a.s]?.[1]||0)||a.on-b.on),dt=t=>new Date(t).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+ if(D.ano)return '<p class="mute wxs">Für diesen Ort liefert der Wetterdienst keine Warnungen.</p>';
+ return A.map(x=>`<button class="wxa s${WXS[x.s]?.[1]||1}" data-wxa="${esc(x.id)}" aria-expanded="${wxOpen===x.id}"><b>⚠️ ${esc(x.h)}</b><span>${x.on>n?'ab '+dt(x.on):'jetzt'}${x.ex?' bis '+dt(x.ex):''}${D.n?' · '+esc(D.n):''}</span>${wxOpen===x.id?`<span class="wxd">${esc(x.d)}${x.i?'\n\n'+esc(x.i):''}</span>`:''}</button>`).join('')
+ +(n-D.aat>60*6e4?`<p class="mute wxs">${D.aat?'Warnungen zuletzt um '+ft(new Date(D.aat))+' Uhr geprüft.':'Warnungen sind gerade nicht abrufbar.'} Bitte in NINA nachsehen.</p>`:'')}
+function wxCard(){const L=wxLoc();
+ if(!L)return lsG('wx')?'':card('🌤️ Wetter',`<p class="mute" style="margin:0 0 8px">Wann bleibt es trocken${mod('pets')&&S.pets.length?' fürs Gassi':''}, und gibt es Unwetterwarnungen? Abgefragt wird nur ein grob gerundeter Ort.</p>${wxBtns()}<div class="acts"><button class="btn ghost sm" data-wxoff="no">Nein danke</button></div>`);
+ setTimeout(wxLoad);const D=wxD();if(!D)return card('🌤️ Wetter',`<p class="mute" style="margin:0">${navigator.onLine===false?'Ohne Internet nicht abrufbar.':'Wird geladen …'}</p>`);
+ const now=Date.now(),W=D.w.filter(x=>x.t>=now-36e5),c=W[0],T=c&&wxText(D.w),dog=mod('pets')&&S.pets.length;let b='';
+ if(D.no)b='<p class="mute" style="margin:0">Für diesen Ort hat der Wetterdienst keine Daten.</p>';
+ else if(!c||!T)b='<p class="mute" style="margin:0">Gerade keine aktuelle Vorhersage. Ich versuche es gleich wieder.</p>';
+ else{const td=W.filter(x=>ymd(new Date(x.t))===ymd(new Date())&&x.c!=null).map(x=>x.c),hr=W.filter((x,i)=>i&&i%2===0).slice(0,5);
+  b=`<div class="wxn"><span class="wxi">${WXI[c.i]||'🌡️'}</span><b>${c.c==null?'–':Math.round(c.c)+'°'}</b><div><b>${dog?'🐾 ':''}${esc(T.r)}</b>${T.hot?`<span>${esc(T.hot)}.${dog?' Asphalt kann dann zu heiß für die Pfoten sein.':''}</span>`:td.length>3?`<span>heute noch ${Math.round(Math.min(...td))}° bis ${Math.round(Math.max(...td))}°</span>`:''}</div></div>
+  <div class="wxh">${hr.map(x=>`<div><span>${new Date(x.t).getHours()} Uhr</span><i>${WXI[x.i]||'·'}</i><b>${x.c==null?'–':Math.round(x.c)+'°'}</b></div>`).join('')}</div>`}
+ const al=wxAlerts(D);return card('🌤️ Wetter',al+b+`<p class="mute wxs">${al?'':'Keine Wetterwarnung. '}Quelle: Deutscher Wetterdienst über Bright Sky${D.at?' · Stand '+ft(new Date(D.at)):''}</p>`)}
+const wxBtns=()=>`<div class="acts">${ortHome()?'<button class="btn sm" data-wxon="home">Unser Zuhause nehmen</button>':''}<button class="btn ${ortHome()?'ghost ':''}sm" data-wxon="gps">Meinen Standort nehmen</button></div><p class="mute wxs" id="wx_m"></p>`;
+const extCard=()=>{const L=wxLoc(),o=lsG('offl')==='1';return card('Dienste von außen',`<p class="mute">Gilt nur für dieses Handy. Eingeschaltet sieht der jeweilige Dienst deine IP-Adresse. Namen, Listen und Geld gehen nie dorthin.</p>
+ <div class="row"><div class="t"><b>🌤️ Wetter und Warnungen</b><span>${L?`An. Abgefragter Ort: etwa ${num(L.la).toLocaleString('de-DE')} / ${num(L.lo).toLocaleString('de-DE')}${wxD()?.n?' ('+esc(wxD().n)+')':''}`:'Aus. Bright Sky, Daten vom Deutschen Wetterdienst.'}</span></div>${L?'<button class="btn ghost sm" data-wxoff="no">Ausschalten</button>':''}</div>${wxBtns()}
+ <p class="mute wxs">Der Ort wird auf etwa 10 km gerundet. Warnungen erscheinen nur beim Öffnen der App. Alarm bekommst du über NINA.</p>
+ <label class="chk" style="margin-top:10px"><input type="checkbox" data-offl${o?' checked':''}> Produktnamen beim Barcode-Scan nachschlagen (Open Food Facts)</label><p class="mute wxs">Dorthin geht nur die Nummer auf der Packung. Ohne Haken fragt die App dich nach dem Namen und merkt ihn sich.</p>`)};
+
+/* ---- Barcode-Scanner für die Einkaufsliste ---- */
+let ZXp=null,scCam=null,scList='',scN=[],scBusy=false,scLast={},scAsk='';
+const scLoad=()=>ZXp||(ZXp=(async()=>{if(!window.ZXingWASM)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/zxing-reader.js';s.onload=ok;s.onerror=()=>no(new Error('script'));document.head.append(s)});
+ await ZXingWASM.prepareZXingModule({overrides:{locateFile:f=>new URL('vendor/'+f,location.href).href},fireImmediately:true})})().catch(e=>{ZXp=null;throw e}));
+const scStop=()=>{scCam?.getTracks().forEach(t=>t.stop());scCam=null};
+const eanOk=c=>/^(\d{8}|\d{12,13})$/.test(c)&&(()=>{const d=[...c].map(Number),k=d.pop();return(10-d.reverse().reduce((s,x,i)=>s+x*(i%2?1:3),0)%10)%10===k})();
+const eanN=c=>c.length===12?'0'+c:c;
+const bcName=c=>{const x=(DATA.meta||{})['bc:'+c];return x&&!x._del?x.t:''};
+const scBtn=()=>`<button type="button" class="btn ghost sm" data-scanbc>▥ Barcode scannen</button>`;
+function openScan(){scStop();scN=[];scAsk='';scLast={};scList=sub.geld==='ein'&&view==='geld'&&S.lists.find(l=>l.id===sub.slist&&l.kind==='shop')?sub.slist:'';
+ if(lsG('offl')==null){openSheet(`<h2>Barcode scannen<button class="x" data-close aria-label="Schließen">×</button></h2><p>Packung leer? Barcode scannen, und das Produkt steht auf der Einkaufsliste.</p><p>Sollen Produktnamen bei <b>Open Food Facts</b> nachgeschlagen werden, einer freien Datenbank von Freiwilligen? Dorthin geht nur die Nummer auf der Packung. Der Dienst sieht dabei deine IP-Adresse.</p><div class="acts"><button class="btn" data-scoff="1">Ja, nachschlagen</button><button class="btn ghost" data-scoff="0">Nein, ich tippe Namen selbst</button></div><p class="mute wxs">Änderbar unter Haushalt → Dienste von außen.</p>`);return}
+ openSheet(`<h2>Barcode scannen<button class="x" data-close aria-label="Schließen">×</button></h2><div id="sc_v" class="scv"><p>Kamera startet …</p></div><p id="sc_m" class="mute" role="status" style="margin:8px 0"></p><div id="sc_a"></div><div id="sc_l"></div><form class="cmf" id="scnum"><input id="sc_n" class="inl" inputmode="numeric" autocomplete="off" placeholder="oder Nummer eintippen"><button class="btn ghost">OK</button></form><div class="acts"><button class="btn" data-close>Fertig</button></div>`);
+ $('#pan .mic')?.remove();scRun()}
+const scSay=t=>{const m=$('#sc_m');if(m)m.textContent=t};
+async function scRun(){const box=$('#sc_v'),v=document.createElement('video');v.muted=true;v.setAttribute('playsinline','');let cam;
+ try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});if(!box.isConnected){cam.getTracks().forEach(t=>t.stop());return}scStop();scCam=cam;v.srcObject=cam;await v.play();box.replaceChildren(v)}
+ catch{if(box.isConnected){scStop();box.innerHTML='<p>Keine Kamera verfügbar oder nicht erlaubt. Du kannst die Nummer unten eintippen.</p>'}return}
+ try{await scLoad()}catch{scSay('Der Scanner konnte nicht geladen werden. Beim ersten Mal braucht er Internet.');scStop();return}
+ scSay('Barcode ruhig ins Bild halten.');const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});let prev='';
+ const loop=async()=>{if(scCam!==cam)return;if(!box.isConnected||document.hidden){scStop();if(box.isConnected)box.innerHTML='<p>Kamera angehalten.</p><button class="btn" data-scanbc>Weiter scannen</button>';return}
+  if(v.videoWidth&&!scBusy&&!scAsk){const w=Math.min(1280,v.videoWidth),h=Math.round(w*v.videoHeight/v.videoWidth);c.width=w;c.height=h;x.drawImage(v,0,0,w,h);
+   try{const r=await ZXingWASM.readBarcodes(x.getImageData(0,0,w,h),{formats:['EAN13','EAN8','UPCA'],tryHarder:true,maxNumberOfSymbols:1});const t=r.find(b=>b.isValid&&eanOk(b.text))?.text||'';if(t&&t===prev&&box.isConnected)await scHit(eanN(t));prev=t}catch{}}
+  setTimeout(loop,110)};loop()}
+async function scHit(code,typed){const n=Date.now();if(!typed&&n-(scLast[code]||0)<4000){scLast[code]=n;return}if(scBusy)return;scBusy=true;scLast[code]=n;navigator.vibrate?.(60);
+ try{let t=bcName(code);
+  if(!t&&lsG('offl')==='1'){scSay('Wird nachgeschlagen …');try{const r=await extGet(`https://world.openfoodfacts.org/api/v3/product/${code}?product_type=all&lc=de&fields=product_name,product_name_de,brands`,8000),j=r.ok||r.status===404?await r.json():null;
+    if(!j)throw 0;const p=j.product||{},nm0=String(p.product_name_de||p.product_name||'').replace(/\s+/g,' ').trim(),bs=String(p.brands||'').split(',').map(x=>x.trim()).filter(Boolean),br=bs[0];t=nm0?(br&&!bs.some(b=>nm0.toLowerCase().includes(b.toLowerCase()))?nm0+' ('+br+')':nm0).slice(0,80):'';if(!t)scSay('Dieses Produkt kennt die Datenbank noch nicht.')}catch{scSay('Nachschlagen klappt gerade nicht.')}}
+  else if(!t)scSay('Neues Produkt.');
+  if(!$('#sc_a'))return;if(t){if(bcName(code)!==t)scLearn(code,t);scAdd(code,t)}else scForm(code,'')}
+ finally{scBusy=false;scLast[code]=Date.now()}}
+const scLearn=(code,t)=>put('meta','bc:'+code,{t});
+function scAdd(code,t){const has=S.shopping.find(s=>!s.done&&(scList?s.list===scList:inMain(s))&&s.title.toLowerCase()===t.toLowerCase());
+ if(has){scSay('„'+t+'“ steht schon auf der Liste.');return}const id=uid();put('shopping',id,{title:t,by:me,done:false,...(scList?{list:scList}:{})});if(scList)listChanged(scList);scN.unshift({id,code,t});scSay('„'+t+'“ steht jetzt auf der Liste.');scDraw()}
+function scDraw(){const e=$('#sc_l');if(e)e.innerHTML=scN.map((x,i)=>`<div class="row"><div class="t"><b>${esc(x.t)}</b></div><button class="btn ghost sm" data-scren="${i}">Ändern</button><button class="x" data-scdel="${i}" aria-label="Wieder entfernen">×</button></div>`).join('')}
+function scForm(code,t,i=''){scAsk=code;const a=$('#sc_a');a.innerHTML=`<form class="cmf" id="scname" style="margin-bottom:10px" data-code="${esc(code)}" data-i="${i}"><input id="sc_t" class="inl" maxlength="80" autocomplete="off" placeholder="Wie heißt das Produkt?" value="${esc(t)}"><button class="btn">Merken</button></form><button class="btn ghost sm" data-scskip style="margin-bottom:8px">Überspringen</button>`;$('#sc_t').focus()}
+function scAskEnd(){if(scAsk)scLast[scAsk]=Date.now();scAsk='';const a=$('#sc_a');if(a)a.innerHTML=''}
+
 V.start=()=>{
  const t=ymd(new Date()),due=openChores().filter(c=>c.due&&c.due<=t);
  const now=Date.now(),evs=S.events.filter(e=>evEnd(e).getTime()>now).sort((x,y)=>evStart(x)-evStart(y)).slice(0,4);
  const fr=deadlines(),goals=S.goals.filter(g=>!g.done).slice(0,4),shop=S.shopping.filter(s=>!s.done&&inMain(s)),ms=S.meals.filter(x=>x.date===t);
  return careCard(14,true)
+ +wxCard()
  +card('Fällig heute',due.length?due.map(choreRow).join(''):empty('Nichts fällig. Schön.'),' <a class="mute" href="#pflichten">alle</a>')
  +(()=>{const u=unread();if(!u.length)return '';const at=u.filter(mentionsMe);return card(`Neu im Chat (${u.length})`,u.slice(-3).map(x=>`<div class="row" data-go="chat">${dot(x.by)}<div class="t"><b>${esc(nm(x.by))}${mentionsMe(x)?' · hat dich erwähnt':''}</b><span>${msgHTML((x.text||'📷').slice(0,140))}</span></div></div>`).join(''),' <a class="mute" href="#chat">öffnen</a>')})()
  +card('Nächste Termine',evs.length?evs.map(evRow).join(''):empty('Keine Termine eingetragen.'),' <a class="mute" href="#kalender">Kalender</a>')
@@ -421,7 +509,7 @@ V.geld=()=>{
  if(sub.geld==='ich'){sub.pm=m;return seg+(PKEY?nav:'')+privView(true)}
  if(sub.geld==='ein'&&mod('shopping')){const SL=S.lists.filter(l=>l.kind==='shop'),cur=SL.find(l=>l.id===sub.slist);if(!cur)sub.slist='';if(cur)return seg+shopChips(SL)+shopListView(cur);const op=S.shopping.filter(s=>!s.done&&inMain(s)).sort((a,b)=>(a._u||0)-(b._u||0)),dn=S.shopping.filter(s=>s.done&&inMain(s));
   const it=s=>`<div class="row"><button class="chk-btn${s.done?' on':''}" data-shop="${esc(s.id)}" aria-label="${s.done?'Zurück auf die Liste':'In den Wagen'}"></button><div class="t"><b style="${s.done?'text-decoration:line-through;opacity:.6':''}">${esc(s.title)}</b><span>${esc(nm(s.by))}</span></div><button class="x" data-shopdel="${esc(s.id)}" aria-label="Entfernen">×</button></div>`;
-  return seg+shopChips(SL)+shopSugHTML()+card('Einkaufsliste',`<form class="cmf" id="shopf" style="margin:0 0 6px"><textarea id="shopin" data-keep rows="1" placeholder="z. B. Hafermilch, Windeln …" autocomplete="off" class="inl"></textarea><button class="btn">Dazu</button></form><p class="mute" style="margin:0 0 6px">Mehrere mit Komma oder je eine pro Zeile.${mod('meals')?' <a href="#essen">Aus dem Essensplan übernehmen</a>':''}</p>${op.length?op.map(it).join(''):empty('Nichts auf der Liste.')}`)
+  return seg+shopChips(SL)+shopSugHTML()+card('Einkaufsliste',`<form class="cmf" id="shopf" style="margin:0 0 6px"><textarea id="shopin" data-keep rows="1" placeholder="z. B. Hafermilch, Windeln …" autocomplete="off" class="inl"></textarea><button class="btn">Dazu</button></form><p class="mute" style="margin:0 0 6px">Mehrere mit Komma oder je eine pro Zeile.${mod('meals')?' <a href="#essen">Aus dem Essensplan übernehmen</a>':''}</p><div class="acts" style="margin:0 0 6px">${scBtn()}</div>${op.length?op.map(it).join(''):empty('Nichts auf der Liste.')}`)
   +(dn.length?card(`Im Wagen (${dn.length})`,`<p class="mute" style="margin:0 0 6px;font-size:13px">Wird nach 12 Stunden von selbst geleert.</p>`+dn.map(it).join('')+`<div class="acts"><label class="btn">📷 Bon scannen & abschließen<input type="file" accept="image/*" capture="environment" hidden data-scan data-scan-shop></label><button class="btn ghost" data-shopdone>Ohne Bon abschließen</button><button class="btn ghost" data-shopclear>Nur leeren</button></div>`):'')}
  if(sub.geld==='aus'){
   const ex=S.expenses.filter(e=>inMonth(e.date,m)&&!e.biz).sort((a,b)=>String(b.date).localeCompare(String(a.date))),tot=ex.filter(e=>!e.settle).reduce((s,e)=>s+num(e.amount),0),tr=transfers(),n=nets();
@@ -785,9 +873,10 @@ V.haushalt=()=>{const ms=members(),wk=true;
  <div class="acts"><a class="btn ghost sm" href="#trennung">Jemand zieht aus / Trennung …</a></div>`)
  +card('🆘 Notfall-Infos',`<p class="mute">Erscheint unter Notfall und ist immer offline verfügbar.</p><textarea class="inl" id="hh_emerg" data-hhd2="emerg" rows="6" style="width:100%" placeholder="Notfallkontakte, Hausarzt, Kinderarzt, Tierarzt, Versicherungsnummern, Allergien, Ersatzschlüssel bei …">${esc(H().emerg||'')}</textarea>`)
  +card('Module',`<p class="mute">Schaltet ein, was ihr braucht. Ausgeschaltete Bereiche verschwinden, die Daten bleiben erhalten.</p>${Object.keys(DEFMOD).map(k=>`<label class="chk"><input type="checkbox" data-mod="${k}"${mod(k)?' checked':''}> ${esc(MODN[k])}</label>`).join('')}`)
+ +extCard()
  +card('🔒 Mein privater Bereich',PKEY?`<p>Offen. Private Kredite, Konten und Vorsorge sind mit deinem eigenen Passwort verschlüsselt – die anderen können sie nicht lesen, auch nicht mit dem Haushalts-Passwort.</p><div class="acts"><button class="btn ghost" data-privclose>Schließen & vom Gerät entfernen</button></div>`
   :`<p class="mute">Für Dinge, die nur dich etwas angehen (eigene Schulden, eigenes Konto, Vorsorge). Eigenes Passwort, mind. 12 Zeichen. Vergessen = Daten weg.</p><div class="form"><label class="fld half"><span>Passwort</span><input id="pv_pw" type="password" autocomplete="off"></label><label class="fld half"><span>Wiederholen (nur beim Anlegen)</span><input id="pv_pw2" type="password" autocomplete="off"></label><label class="chk"><input type="checkbox" id="pv_keep" checked> Auf diesem Gerät geöffnet lassen</label></div><div class="acts"><button class="btn" data-privopen>Öffnen</button><button class="btn ghost" data-privnew>Neu anlegen</button></div><p id="pv_msg" style="color:var(--coral);font-weight:600"></p>`)
- +card('Datenschutz',`<p>Alles wird auf dem Handy verschlüsselt (AES-256-GCM, Schlüssel per Argon2id), bevor es in euer privates GitHub-Repo <b>${esc(CFG?.repo||'')}</b> geht. Auf den Handys liegt zusätzlich eine verschlüsselte Kopie für unterwegs. GitHub sieht nur unlesbare Daten.</p><p class="mute">Keine Werbung, keine Tracker, keine fremden Server. Letzter Abgleich: ${lastSync?esc(new Date(lastSync).toLocaleTimeString('de-DE')):'noch keiner'}.</p>`)
+ +card('Datenschutz',`<p>Alles wird auf dem Handy verschlüsselt (AES-256-GCM, Schlüssel per Argon2id), bevor es in euer privates GitHub-Repo <b>${esc(CFG?.repo||'')}</b> geht. Auf den Handys liegt zusätzlich eine verschlüsselte Kopie für unterwegs. GitHub sieht nur unlesbare Daten.</p><p class="mute">Keine Werbung, keine Tracker. Andere Dienste (Wetter, Produktnamen) nur, wenn du sie unter „Dienste von außen“ einschaltest. Letzter Abgleich: ${lastSync?esc(new Date(lastSync).toLocaleTimeString('de-DE')):'noch keiner'}.</p>`)
  +card('Sicherheit',`<p class="mute">Gerätesperre: <b>${esc(VAULT?.mode==='prf'?'Face ID / Fingerabdruck':VAULT?.mode==='pin'?'PIN':'keine')}</b>. Sperrt sich nach 10 Minuten im Hintergrund.</p>
  <h3 style="margin-top:14px">Zugangsschlüssel erneuern</h3><div class="cmf"><input id="nt_tok" type="password" autocomplete="off" placeholder="github_pat_…" class="inl" style="flex:1"><button class="btn" data-newtok>Speichern</button></div>
  <h3 style="margin-top:18px">Haushalts-Passwort ändern</h3><p class="mute">Verschlüsselt alles neu. Die anderen Geräte müssen sich danach neu verbinden.</p>
@@ -1030,7 +1119,7 @@ function shopChips(SL){if(!SL.length)return `<div class="chips"><button class="c
 function shopListView(l){const op=listOpen(l),dn=listItems(l).filter(x=>x.done);
  const it=x=>`<div class="row"><button class="chk-btn${x.done?' on':''}" data-shop="${esc(x.id)}" aria-label="Abhaken"></button><div class="t"><b style="${x.done?'text-decoration:line-through;opacity:.6':''}">${esc(x.title)}</b><span>${esc(nm(x.by))}</span></div><button class="x" data-shopdel="${esc(x.id)}" aria-label="Entfernen">×</button></div>`;
  return card(esc(l.title),`<p class="mute" style="margin:0 0 8px">${l.from?'Einkaufen ab <b>'+esc(fd(l.from))+'</b> – an dem Tag kommt eine Erinnerung.':'Ohne Datum – einfach sammeln.'}${l.who&&l.who!=='alle'?' · für '+esc(nm(l.who)):''}</p>
-  <form class="cmf" id="shopf" style="margin:0 0 6px"><textarea id="shopin" data-keep rows="1" placeholder="Eier, Joghurt, Obst … (oder eine pro Zeile)" class="inl"></textarea><button class="btn">Dazu</button></form>
+  <form class="cmf" id="shopf" style="margin:0 0 6px"><textarea id="shopin" data-keep rows="1" placeholder="Eier, Joghurt, Obst … (oder eine pro Zeile)" class="inl"></textarea><button class="btn">Dazu</button></form><div class="acts" style="margin:0 0 6px">${scBtn()}</div>
   ${op.length?op.map(it).join(''):empty('Noch leer.')}${dn.length?'<p class="mute" style="margin:10px 0 0">Im Wagen</p>'+dn.map(it).join(''):''}
   <div class="acts">${op.length?`<button class="btn" data-listmove="${esc(l.id)}">Jetzt in die Einkaufsliste</button>`:''}<button class="btn ghost sm" data-open="lists:${esc(l.id)}">Bearbeiten</button></div>`)}
 function todoRow(x,l){return `<div class="row"><button class="chk-btn${x.done?' on':''}" data-todo="${esc(x.id)}" aria-label="${x.done?'Wieder offen':'Erledigt'}"></button><div class="t"><b style="${x.done?'text-decoration:line-through;opacity:.6':''}">${esc(x.title)}</b>${x.done&&x.doneBy?`<span>erledigt von ${esc(nm(x.doneBy))}</span>`:''}</div>${l._priv?'':`<button class="pill" data-towho="${esc(x.id)}" title="Wer macht das?">${x.who?dot(x.who)+esc(nm(x.who)):'wer?'}</button>`}<button class="x" data-tododel="${esc(x.id)}" aria-label="Entfernen">×</button></div>`}
@@ -1405,6 +1494,7 @@ function quickHTML(){QR=recentExp();const t=ymd(new Date()),due=openChores().fil
   <a class="qt" href="#notfall">🆘<b>Notfall</b></a>
   <button class="qt" data-qnew="events">📅<b>Termin</b></button>
   <a class="qt" href="#geld" data-gsl="ein">🛒<b>Einkaufsliste${open?' ('+open+')':''}</b></a>
+  ${mod('shopping')?'<button class="qt" data-scanbc>▥<b>Barcode</b></button>':''}
   ${cart?`<label class="qt hot">🧾<b>Einkauf abschließen</b><input type="file" accept="image/*" capture="environment" hidden data-scan data-scan-shop></label>`:''}
  </div>
  ${mod('shopping')?`<form class="cmf" id="qshopf" style="margin-top:12px"><input id="q_shop" class="inl" placeholder="Auf die Einkaufsliste …" autocomplete="off" enterkeyhint="send"><button class="btn">+</button></form>`:''}
@@ -1810,6 +1900,8 @@ document.addEventListener('submit',e=>{if(e.target.id==='chatf'){e.preventDefaul
  if(e.target.id==='qexpf'){e.preventDefault();const t=$('#q_title').value.trim();if(!t){$('#q_title').focus();return}
   const r=recentExp().find(x=>x.title.toLowerCase()===t.toLowerCase())||(()=>{const u=S.rules.find(x=>x.key===mKey(t));return{title:t,cat:u?.cat||'',split:u?.split||'key',for:u?.for||'',veh:u?.veh||'',biz:u?.biz||''}})();quickExp(-1,{...r,title:t});return}
  if(e.target.id==='qshopf'){e.preventDefault();const i=$('#q_shop'),v=i.value.trim();if(!v)return;i.value='';for(const t of v.split(/\s*,\s*/).filter(Boolean))put('shopping',uid(),{title:t,by:me,done:false});toastA(v+' auf der Liste','',null,1800);i.focus();return}
+ if(e.target.id==='scnum'){e.preventDefault();const i=$('#sc_n'),c=i.value.replace(/\D/g,'');if(!eanOk(c)){scSay('Die Nummer stimmt nicht. Bitte alle Ziffern unter dem Strichcode eintippen.');return}i.value='';scAskEnd();scHit(eanN(c),true);return}
+ if(e.target.id==='scname'){e.preventDefault();const t=$('#sc_t').value.trim(),{code,i}=e.target.dataset;if(!t)return;scLearn(code,t);scAskEnd();if(i!==''){const x=scN[+i],r=x&&S.shopping.find(s=>s.id===x.id);if(r){put('shopping',x.id,{...r,title:t});x.t=t;scSay('Umbenannt. Die App merkt sich den Namen.');scDraw()}}else scAdd(code,t);return}
  if(e.target.id==='shopf'){e.preventDefault();const i=$('#shopin'),v=i.value.trim();if(!v)return;i.value='';i.style.height='';const L=sub.geld==='ein'&&S.lists.find(l=>l.id===sub.slist&&l.kind==='shop');
  for(const t of splitItems(v))put('shopping',uid(),{title:t,by:me,done:false,...(L?{list:L.id}:{})});if(L)listChanged(L.id)}
  if(e.target.id==='todof'){e.preventDefault();const i=$('#todoin'),v=i.value.trim(),L=S.lists.find(l=>l.id===sub.list);if(!v||!L)return;i.value='';i.style.height='';const n0=S.todos.filter(x=>x.list===L.id).length;let k=0;
@@ -1853,6 +1945,14 @@ document.addEventListener('click',async e=>{
   closeSheet();setTimeout(()=>openForm('expenses',null,pre),120);return}
  if('copyamt' in d){try{await navigator.clipboard.writeText(d.copyamt);toast(d.copyamt+' € kopiert – jetzt in Wero oder der Banking-App einfügen')}catch{toast(d.copyamt+' €')}return}
  if('ortmap' in d)return;
+ if('wxa' in d){wxOpen=wxOpen===d.wxa?'':d.wxa;render();return}
+ if('wxoff' in d){wxOff(d.wxoff);return}
+ if('wxon' in d){const h=ortHome(),m=$('#wx_m');if(d.wxon==='home'&&h){wxOn(+h.la,+h.lo);return}if(!navigator.geolocation){m.textContent='Dieses Gerät gibt keinen Standort her.';return}m.textContent='Standort wird gesucht …';navigator.geolocation.getCurrentPosition(p=>wxOn(p.coords.latitude,p.coords.longitude),()=>{const e=$('#wx_m');if(e)e.textContent='Standort nicht gefunden oder nicht erlaubt. Du kannst unter Notfall → Unsere Orte euer Zuhause eintragen und dann das nehmen.'},{timeout:15000,maximumAge:36e5});return}
+ if('scanbc' in d){openScan();return}
+ if('scoff' in d){lsS('offl',d.scoff);openScan();return}
+ if('scskip' in d){scAskEnd();scSay('Übersprungen.');return}
+ if('scren' in d){const x=scN[+d.scren];if(x)scForm(x.code,x.t,d.scren);return}
+ if('scdel' in d){const x=scN.splice(+d.scdel,1)[0];if(x){scAskEnd();del('shopping',x.id);scSay('„'+x.t+'“ ist wieder runter.');scDraw()}return}
  if('kpick' in d){mapPick(d.kpick);return}
  if('kset' in d){localStorage.setItem('nfmap',d.kset);setTimeout(()=>{closeSheet();render()},300);return}
  if('ort' in d){openOrt(d.ort);return}
@@ -2025,12 +2125,13 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-pushpref]')){const P=S.hh.push||{},pr={...(P.prefs||{})};pr[me]={...(pr[me]||{}),[el.dataset.pushpref]:el.checked};await put('meta','household',{...S.hh,push:{...P,prefs:pr}});return}
  if(el.matches('[data-nfready]')){localStorage.setItem('nfready',el.checked?'1':'0');nfSig='';if(el.checked)nfSync();else nfPut({plan:null});toast(el.checked?'Bereit für den Notfallmodus':'Angaben aus dem Notfallmodus gelöscht');return}
  if(el.matches('[data-np]')){const n={...(H().nplan||{})},k=el.dataset.np,v=el.value.trim();if(k.startsWith('tel:'))n.tel={...(n.tel||{}),[k.slice(4)]:v};else n[k]=v;await put('meta','household',{...S.hh,nplan:n});nfSync();toast('Gespeichert');return}
+ if(el.matches('[data-offl]')){lsS('offl',el.checked?'1':'0');return}
  if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}
 });
 
 /* ================= Start ================= */
 let polling=false;
-function startPolling(){if(polling)return;polling=true;let tick=0;setInterval(()=>{tick++;if(!document.hidden&&KEY&&(view==='chat'||tick%4===0))sync()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY)sync()});addEventListener('online',()=>{if(KEY){syncErr='';sync()}});addEventListener('offline',()=>{syncErr='offline';header()});regBg()}
+function startPolling(){if(polling)return;polling=true;setInterval(()=>{if(view==='start'&&KEY)wxLoad()},6e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY&&view==='start')wxLoad()});let tick=0;setInterval(()=>{tick++;if(!document.hidden&&KEY&&(view==='chat'||tick%4===0))sync()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY)sync()});addEventListener('online',()=>{if(KEY){syncErr='';sync()}});addEventListener('offline',()=>{syncErr='offline';header()});regBg()}
 async function regBg(){try{const r=await navigator.serviceWorker?.ready;if(r&&'periodicSync' in r){const st=await navigator.permissions.query({name:'periodic-background-sync'});if(st.state==='granted')await r.periodicSync.register('zz-sync',{minInterval:4*3600e3})}}catch{}}
 async function startApp(){
  try{await loadToken()}catch{await idb.clear();location.reload();return}
