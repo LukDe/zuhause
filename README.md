@@ -157,6 +157,9 @@ Unter Mehr → Haushalt das Modul „Geschäfte“ einschalten und beliebig viel
 - Beim Kontoauszug erkennt die App Umsätze am Namen des Geschäfts oder an eigenen Stichwörtern. Sonst bei einer Zeile „🏢 Geschäft“ tippen.
 - Geschäftsumsätze laufen nicht in die Haushaltsabrechnung, nicht in die Töpfe und nicht in „Mein Bereich“.
 - **Anteilige Kosten:** Bei einer Zahlung (Topf → Zahlung → „🏢 Anteil Geschäft“) oder im Geschäft unter „Anteilige Kosten“ einen Prozentsatz festlegen, z. B. 50 % vom Handy oder 100 % der eigenen Hälfte vom Internet. Regeln gelten über den Namen, wahlweise nur für einen bestimmten Betrag oder ab einem Datum, und wirken auch rückwirkend. Der Ausgleich im Haushalt ändert sich dadurch nicht. Zuordnungen zu einem privaten Geschäft liegen im privaten Bereich.
+- **Kredite & Rückzahlungen einer Firma:** Pro Monat festlegen, wer die Rate zahlt (du privat, jemand anderes oder die Firma). Raten von deinem Konto erkennt die App im Kontoauszug an Name und Betrag. In „Mein Bereich“ zählen sie als „Für deine Firmen gezahlt“, bei der Firma steht, was du insgesamt vorgestreckt hast.
+- **Zinsen und Tilgung** werden getrennt: berechnet aus Restschuld und Zinssatz oder pro Jahr laut Bescheinigung der Bank eingetragen. Nur Zinsen zählen zum Ergebnis.
+- **EÜR & Export:** Jahresübersicht als PDF oder CSV, dazu alle Buchungen. Arbeitshilfe für die Steuerberatung, keine fertige Anlage EÜR und keine Bilanz.
 - Pro Geschäft: Ergebnis im Monat und im Jahr, Kategorien, offene Auslagen und ein CSV-Export (z. B. für die Steuerberatung).
 
 Beim Import werden Unterkonten (Pockets, Spaces, Tagesgeld) und Umbuchungen aufs eigene Konto als „interne Umbuchung“ erkannt und nicht als Ausgabe gezählt. Die Kategorie-Spalte der Bank hilft beim Einsortieren in die Töpfe.
@@ -168,6 +171,7 @@ Unter Planen → Listen: **Checklisten** (z. B. „Vor dem Urlaub“) mit Datum,
 ## Haustiere
 
 - **Tagebuch:** Gassi, Futter usw. mit einem Tipp. × löscht einen Eintrag (mit „Rückgängig“), Antippen ändert Uhrzeit und Notiz. Kurz hintereinander doppelt eingetragen fragt die App nach.
+- **Heimtierausweis:** im Steckbrief mit Fotos der Seiten (beschriften, ordnen, ersetzen, löschen), Ausweisnummer und Ablauf der Tollwutimpfung.
 - **Futter & Mittel:** Futter, Nahrungsergänzung, Beruhigung, Medikamente mit Fotos, Menge und Anlass. „Gegeben“ schreibt ins Tagebuch und zeigt, wer zuletzt wann etwas gegeben hat. Beruhigung und Medikamente erscheinen auch in den Notfall-Infos. Mengen trägt nur ihr ein, die App schlägt keine Dosierung vor.
 - **Fotos zuordnen:** Fotos aus dem Steckbrief einem Futter, Mittel oder den Dokumenten zuweisen.
 

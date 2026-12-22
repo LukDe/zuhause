@@ -153,7 +153,7 @@ async function privOpen(pass,create){const msg=t=>{const e=$('#pv_msg');if(e)e.t
    msg('Lege an …');const salt=crypto.getRandomValues(new Uint8Array(16)),raw=await argon(pass,salt,64);await usePraw(raw);PRAW=raw;
    const r=await putFile(path,te.encode(JSON.stringify({v:1,kdf:'argon2id',salt:b64(salt),check:b64(await enc(te.encode('ok'),'pcheck',PKEY))})),'');FILES[path]=r.content.sha}
   if($('#pv_keep')?.checked)await idb.set('praw',await enc(PRAW,'praw'));
-  await sync();toast('Privater Bereich offen');render();setTimeout(()=>{autoSort();rulesToPriv()},300)}catch(e){msg('Das hat nicht geklappt.')}}
+  await sync();toast('Privater Bereich offen');render();setTimeout(async()=>{autoSort();await rulesToPriv();await reimbFix()},300)}catch(e){msg('Das hat nicht geklappt.')}}
 async function privClose(){PKEY=PMAC=null;PRAW&&PRAW.fill(0);PRAW=null;for(const c of PCOLS)delete DATA['priv:'+c];await idb.set('praw',null);rebuild()}
 
 /* ================= Arbeitskalender (vom GitHub-Job, mit öffentlichem Schlüssel verschlüsselt) ================= */
@@ -327,7 +327,7 @@ const ACCK=['Girokonto','PayPal / Online-Konto','Kreditkarte','Tagesgeld','Depot
 const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
 const daysTo=s=>{const d=pd(s);return isNaN(d)?null:Math.ceil((d-today())/864e5)};
 const monthsSince=s=>{const d=pd(s);if(isNaN(d))return 0;const t=new Date();return Math.max(0,(t.getFullYear()-d.getFullYear())*12+t.getMonth()-d.getMonth())};
-function loanState(l){const iv=+l.interval||1,paid=Math.floor(monthsSince(l.asOf)/iv),rest=Math.max(0,num(l.rest)-num(l.rate)*paid),left=num(l.rate)>0?Math.ceil(rest/num(l.rate)):null,end=left!=null?(()=>{const d=new Date();d.setMonth(d.getMonth()+left*iv);return d})():null;return{rest,left,end,monthly:num(l.rate)/iv}}
+function loanState(l){const iv=+l.interval||1,paid=Math.floor(monthsSince(l.asOf)/iv),r=num(l.rate),q=num(l.interest)/1200*iv;let rest=num(l.rest);for(let i=0;i<paid&&rest>0&&i<1200;i++)rest=Math.max(0,rest*(1+q)-r);const left=!(r>0)||(rest>0&&rest*q>=r)?null:(()=>{let x=rest,n=0;while(x>.005&&n<1200){x=x*(1+q)-r;n++}return n})(),end=left!=null?(()=>{const d=new Date();d.setMonth(d.getMonth()+left*iv);return d})():null;return{rest,left,end,monthly:num(l.rate)/iv}}
 // ---- Startwerte für Töpfe passend zum Haushalt (Beträge pro Monat, gerundet; jederzeit änderbar) ----
 function potSuggest(nA,nK,pets){nA=Math.max(1,nA);const r=x=>Math.round(x/10)*10,o=[],add=(name,monthly,roll,note)=>o.push({name,monthly:r(monthly),roll:!!roll,note:note||''});
  add('Lebensmittel',220*nA+120*nK);add('Essen gehen & Kaffee',80*nA);add('Drogerie & Haushalt',30+20*nA+25*nK);
@@ -361,7 +361,7 @@ function deadlines(lim=60){const o=[];
  for(const c of S.contracts){const n=cNext(c);if(n){const d=Math.ceil((n.notice-today())/864e5);if(d>=0&&d<=lim)o.push({col:'contracts',it:c,t:'Kündigen: '+c.title,d})}}
  if(mod('docs'))for(const x of S.docs){const d=daysTo(x.expires);if(d!=null&&d<=(+x.remind||30)&&d>=-30)o.push({col:'docs',it:x,t:'Läuft ab: '+x.title,d})}
  if(mod('vehicles'))for(const v of S.vehicles)for(const[k,l]of[['tuev','TÜV'],['service','Inspektion'],['tires','Reifenwechsel']]){const d=daysTo(v[k]);if(d!=null&&d<=45&&d>=-60)o.push({col:'vehicles',it:v,t:l+': '+v.title,d})}
- if(mod('pets'))for(const p of S.pets)for(const[k,l]of[['vacc','Impfung'],['worm','Wurmkur']]){const d=daysTo(p[k]);if(d!=null&&d<=21&&d>=-14)o.push({col:'pets',it:p,t:l+': '+p.name,d})}
+ if(mod('pets'))for(const p of S.pets)for(const[k,l]of[['vacc','Impfung'],['worm','Wurmkur'],['passRab','Tollwutimpfung läuft ab']]){const d=daysTo(p[k]);if(d!=null&&d<=21&&d>=-14)o.push({col:'pets',it:p,t:l+': '+p.name,d})}
  return o.sort((a,b)=>a.d-b.d)}
 
 /* ================= Bausteine ================= */
@@ -390,7 +390,7 @@ function evRow(e){const s=evStart(e),x=evEnd(e),who=(e.away||[]).map(nm).filter(
  return row('events',e,e.title,`${esc(fd(ymd(s)))}${e.allday?'':' '+ft(s)+'–'+ft(x)}${who.length?' · weg: '+esc(who.join(', ')):''}${care.length?' · '+esc(care.join(', ')):''}${e.biz?' · 💼 '+esc(S.biz.find(b=>b.id===e.biz)?.title||''):''}`,'',aw.length===1?aw[0]:aw.length>1?'warn':null)}
 function choreRow(c){const w=chWho(c),t=ymd(new Date()),late=c.due&&c.due<t;
  return `<div class="row" data-open="chores:${esc(c.id)}"><button class="chk-btn" data-done="${esc(c.id)}" aria-label="Erledigt"></button><div class="t"><b>${c.pet?'🐾 ':''}${esc(c.title)}</b><span>${esc(nm(w))}${c.due?' · '+(late?'<span style="color:var(--coral);font-weight:700">überfällig seit '+esc(fd(c.due))+'</span>':c.due===t?'heute':esc(fd(c.due))):''}${+c.every?' · '+esc(EVERY[c.every]||'alle '+c.every+' Tage'):''}${(c.photos||[]).length?' · 📷':''}${cBadge(c.id)}</span></div>${late&&+c.every>0?`<button class="pill" data-chskip="${esc(c.id)}" title="Diesmal auslassen">auslassen</button>`:dot(w)}</div>`}
-const expRow=e=>row('expenses',e,e.settle?'Ausgleich':e.title,`${esc(fd(e.date))} · ${e.settle?esc(nm(e.paidBy))+' an '+esc(nm(e.split)):(e.paidBy==='konto'?splitTxt(e):'bezahlt von '+esc(nm(e.paidBy))+' · '+splitTxt(e))}${e.for?' · für '+esc(nm(e.for)):''}${e.veh?' · 🚗':''}${e.part?` · ${bpPct(e.part.p)} von ${e.part.sh?'deinem Anteil '+money(e.part.mine):money(e.part.of)}`:e._bp?' · '+esc(bpTxt(e)):''}`,(num(e.amount)<0?`<span class="amt" style="color:var(--ok)">+${money(-num(e.amount))} zurück</span>`:`<span class="amt">${money(e.amount)}</span>`),e.paidBy);
+const expRow=e=>row('expenses',e,e.settle?'Ausgleich':e.title,`${esc(fd(e.date))} · ${e.settle?esc(nm(e.paidBy))+' an '+esc(nm(e.split)):(e.paidBy==='konto'?splitTxt(e):'bezahlt von '+esc(nm(e.paidBy))+' · '+splitTxt(e))}${e.for?' · für '+esc(nm(e.for)):''}${e.veh?' · 🚗':''}${e._ln?' · Rate, davon '+money(e._ln.int)+' Zinsen':e.part?` · ${bpPct(e.part.p)} von ${e.part.sh?'deinem Anteil '+money(e.part.mine):money(e.part.of)}`:e._bp?' · '+esc(bpTxt(e)):''}`,(num(e.amount)<0?`<span class="amt" style="color:var(--ok)">+${money(-num(e.amount))} zurück</span>`:`<span class="amt">${money(e.amount)}</span>`),e.paidBy);
 const scanFab=biz=>`<label class="btn fab fab2">📷 Bon<input type="file" accept="image/*" capture="environment" hidden data-scan${biz?` data-scan-biz="${esc(biz)}"`:''}></label>`;
 const empty=t=>`<div class="empty">${t}</div>`;
 const card=(t,b,extra='')=>`<div class="card"><h2>${t}${extra}</h2>${b}</div>`;
@@ -567,7 +567,7 @@ V.pflichten=()=>{
 
 V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="dot" style="opacity:0"></span><div class="t"><b>${t}</b><span>${s}</span></div>›</div>`;
  return card('Mehr',it('listen','📝 Listen','Checklisten (z. B. vor dem Urlaub) und Einkaufslisten für später')+it('privat','🔒 Mein Bereich','Konto, eigene Ausgaben, Anteil am Haushalt – nur für dich')+it('importe','Import-Verlauf & Doppelte','Was wurde wohin übernommen? Rückgängig, Doppelte prüfen')+it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
- +(mod('loans')?it('kredite','Kredite & Abzahlungen',`${S.loans.length} · Restschuld ${money(S.loans.filter(l=>!l._priv).reduce((s,l)=>s+loanState(l).rest,0))}`):'')
+ +(mod('loans')?it('kredite','Kredite & Abzahlungen',`${S.loans.length} · Restschuld ${money(S.loans.filter(l=>!l._priv&&!l.biz).reduce((s,l)=>s+loanState(l).rest,0))}`):'')
  +(mod('accounts')?it('konten','Konten',`${S.accounts.length} Konten`):'')
  +(mod('assets')?it('anschaffungen','Gemeinsame Anschaffungen',`${S.assets.length} Dinge`):'')
  +(mod('vehicles')?it('fahrzeuge','Fahrzeuge',`${S.vehicles.length} · TÜV, Inspektion, Kosten`):'')
@@ -736,13 +736,14 @@ function privView(inGeld){const isAd=memberById(me)&&memberById(me).kind!=='chil
   <div class="form"><label class="fld half"><span>Passwort</span><input id="pv_pw" class="secret" type="text" autocomplete="off"></label><label class="fld half"><span>Wiederholen (nur beim Anlegen)</span><input id="pv_pw2" class="secret" type="text" autocomplete="off"></label><label class="chk"><input type="checkbox" id="pv_keep" checked> Auf diesem Gerät geöffnet lassen</label></div><div class="acts"><button class="btn" data-privopen>Öffnen</button><button class="btn ghost" data-privnew>Neu anlegen</button></div><p id="pv_msg" style="color:var(--coral);font-weight:600"></p>`)+whereCard();
  const m=sub.pm||curMonth(),[y,mo]=m.split('-').map(Number),label=new Date(y,mo-1,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'});
  const nav=inGeld?'':`<div class="mnav"><button data-pm="-1" aria-label="Vormonat">‹</button><b>${esc(label)}</b><button data-pm="1" aria-label="Nächster Monat">›</button></div>`;
- const pe=S.expenses.filter(e=>e._priv&&!e.biz&&inMonth(e.date,m)).sort((a,b)=>String(b.date).localeCompare(String(a.date))),pin=S.pincome.filter(i=>!i.biz&&inMonth(i.date,m));
+ const pe=S.expenses.filter(e=>e._priv&&!e.biz&&inMonth(e.date,m)).sort((a,b)=>String(b.date).localeCompare(String(a.date))),pin=S.pincome.filter(i=>(!i.biz||i.back)&&inMonth(i.date,m)),adv=advList().filter(x=>inMonth(x.date,m)),advS=sumA(adv);
  const sh=hhExp().filter(e=>!e._priv&&inMonth(e.date,m)),myShare=sh.reduce((s,e)=>s+num(e.amount)*(shareMap(e)[me]||0),0),paid=sh.filter(e=>e.paidBy===me).reduce((s,e)=>s+num(e.amount),0);
- const peS=pe.reduce((s,e)=>s+amtN(e),0),bzS=sh.reduce((s,e)=>s+bpSum(e),0),bzP=pe.reduce((s,e)=>s+bpSum(e),0),inS=pin.reduce((s,i)=>s+num(i.amount),0),vk=VK()?vkRate(VK(),m,me):0,rest=inS-peS-(vk||myShare)+bzS,net=nets()[me]||0;
- const loans=S.loans.filter(l=>l._priv||l.payer===me),rates=loans.reduce((s,l)=>s+loanState(l).monthly*(l._priv?1:(shareMap(l)[me]??1)),0);
+ const peS=pe.reduce((s,e)=>s+amtN(e),0),bzS=sh.reduce((s,e)=>s+bpSum(e),0),bzP=pe.reduce((s,e)=>s+bpSum(e),0),inS=pin.reduce((s,i)=>s+num(i.amount),0),vk=VK()?vkRate(VK(),m,me):0,rest=inS-peS-(vk||myShare)+bzS-advS,net=nets()[me]||0;
+ const loans=S.loans.filter(l=>l._priv||l.payer===me),rates=loans.filter(l=>!l.biz).reduce((s,l)=>s+loanState(l).monthly*(l._priv?1:(shareMap(l)[me]??1)),0);
  const lpm=lastMonthOf(S.expenses.filter(e=>e._priv).concat(S.pincome));let h=nav+(!pe.length&&!pin.length&&lpm&&lpm!==m?`<div class="note">In ${esc(label)} gibt es noch keine privaten Umsätze. Deine letzten sind aus <b>${esc(monLbl(lpm))}</b>. <button class="btn sm" data-pmgo="${lpm}">Dorthin</button></div>`:'')+card('🔒 Mein Monat',`<div class="big"${rest<0?' style="color:var(--coral)"':''}>${inS?money(rest):'–'}</div><p class="mute" style="margin:2px 0 10px">${inS?'übrig in '+esc(label)+' nach Haushalt und eigenen Ausgaben':'Noch keine Eingänge – Kontoauszug deines Kontos importieren, dein Gehalt wird automatisch privat übernommen'}</p>
-  <dl class="facts"><dt>Eingänge</dt><dd>${money(inS)}</dd>${VK()?`<dt>Beitrag zur Kasse</dt><dd>− ${money(vk)}</dd>`:`<dt>Mein Anteil am Haushalt</dt><dd>− ${money(myShare)}</dd>`}<dt>Davon von mir bezahlt</dt><dd>${money(paid)}</dd>${bzS?`<dt>Davon trägt dein Geschäft</dt><dd>+ ${money(bzS)}</dd>`:''}<dt>Private Ausgaben</dt><dd>− ${money(peS)}${bzP?` <span class="mute">(ohne ${money(bzP)} fürs Geschäft)</span>`:''}</dd>${rates?`<dt>Kreditraten (im Monat)</dt><dd>${money(rates)}</dd>`:''}
+  <dl class="facts"><dt>Eingänge</dt><dd>${money(inS)}</dd>${VK()?`<dt>Beitrag zur Kasse</dt><dd>− ${money(vk)}</dd>`:`<dt>Mein Anteil am Haushalt</dt><dd>− ${money(myShare)}</dd>`}<dt>Davon von mir bezahlt</dt><dd>${money(paid)}</dd>${bzS?`<dt>Davon Firmenanteil (steht unten)</dt><dd>+ ${money(bzS)}</dd>`:''}<dt>Private Ausgaben</dt><dd>− ${money(peS)}</dd>${advS?`<dt>Für deine Firmen gezahlt</dt><dd>− ${money(advS)}</dd>`:''}${rates?`<dt>Kreditraten (im Monat)</dt><dd>${money(rates)}</dd>`:''}
   <dt>Ausgleich im Haushalt</dt><dd${net<0?' style="color:var(--coral)"':''}>${Math.abs(net)<.01?'quitt':net>0?'du bekommst '+money(net):'du schuldest '+money(-net)}</dd></dl>`,' <span class="pill">nur du</span>');
+ if(adv.length)h+=card('🏢 Für deine Firmen gezahlt',S.biz.filter(b=>adv.some(x=>x.b===b.id)).map(b=>{const L=adv.filter(x=>x.b===b.id);return `<div class="row" data-gobiz="${esc(b.id)}"><div class="t"><b>${esc(b.title)}</b><span>${esc(L.map(x=>(x.loan?'Kreditrate ':'')+x.title+' '+money(x.amt)).slice(0,4).join(' · '))}${L.length>4?' …':''}</span></div><span class="amt">${money(sumA(L))}</span></div>`}).join('')+'<p class="mute wxs">Das Geld ging von dir weg, die Kosten stehen bei der Firma. Dort siehst du auch, was du insgesamt vorgestreckt hast.</p>');
  const acc=S.accounts.filter(a=>a._priv||a.owner===me);
  h+=card('Meine Konten',acc.length?acc.map(a=>{const nT=S.expenses.filter(e=>e.acc===a.id&&inMonth(e.date,m)).length+S.pincome.filter(i=>i.acc===a.id&&inMonth(i.date,m)).length;return row('accounts',a,a.title,`${a.asOf?'Stand '+esc(fd(a.asOf)):'noch kein Stand'} · ${nT} Umsätze in ${esc(label)}`,`<span class="amt">${a.balance!=null&&a.balance!==''?money(a.balance):''}</span>`)}).join('')
   +`<div class="acts"><a class="btn" href="#import">Kontoauszug importieren</a><a class="btn ghost" href="#importe">Import-Verlauf</a><button class="btn ghost" data-new="accounts" data-pre-priv="1">+ Konto</button></div>`
@@ -789,10 +790,11 @@ V.vertraege=()=>{
   return row('contracts',c,c.title,`${esc(c.provider||'')}${c.provider?' · ':''}${money(c.cost)} ${esc(IV[c.interval]||'')} · ${esc(nm(c.payer))}${c.biz?' · 💼':''}${n?' · kündbar bis '+esc(fd(ymd(n.notice))):''}`,d!=null&&d>=0&&d<=60?pill(d):'',c.payer)}).join(''):empty('Miete, Strom, Internet, Handys, Versicherungen, Streaming, Kita … mit Foto oder PDF.'))
  +`<button class="btn fab" data-new="contracts">+ Vertrag</button>`};
 
-V.kredite=()=>{const sh=S.loans.filter(l=>!l._priv),pv=S.loans.filter(l=>l._priv),sum=l=>l.reduce((s,x)=>s+loanState(x).rest,0),mon=l=>l.reduce((s,x)=>s+loanState(x).monthly,0);
+V.kredite=()=>{const sh=S.loans.filter(l=>!l._priv&&!l.biz),pv=S.loans.filter(l=>l._priv&&!l.biz),sum=l=>l.reduce((s,x)=>s+loanState(x).rest,0),mon=l=>l.reduce((s,x)=>s+loanState(x).monthly,0);
  const r=l=>{const st=loanState(l);return row('loans',l,l.title,`${esc(l.lender||'')}${l.lender?' · ':''}Rate ${money(l.rate)} ${esc(IV[l.interval]||'monatlich')}${st.end?' · fertig ca. '+esc(st.end.toLocaleDateString('de-DE',{month:'short',year:'numeric'})):''}${l.book?' · wird gebucht':''}`,`<span class="amt">${money(st.rest)}</span>`,l._priv?null:l.payer)};
  return card('Gemeinsame Kredite & Abzahlungen',`<div class="big">${money(sum(sh))}</div><p class="mute">Restschuld · ${money(mon(sh))} im Monat</p>`+(sh.length?sh.map(r).join(''):empty('Ratenkauf, Autokredit, Baufinanzierung, Privatdarlehen …')))
  +(PKEY?card('🔒 Nur für dich',`<p class="mute">Restschuld ${money(sum(pv))} · ${money(mon(pv))} im Monat. Die anderen sehen das nicht.</p>`+(pv.length?pv.map(r).join(''):empty('Noch nichts Privates.'))):privHint())
+ +S.biz.filter(b=>S.loans.some(l=>l.biz===b.id)).map(b=>card('🏢 '+esc(b.title),S.loans.filter(l=>l.biz===b.id).map(r).join(''))).join('')
  +`<button class="btn fab" data-new="loans">+ Kredit</button>`};
 const privHint=()=>card('🔒 Privat',`<p class="mute">Eigene Kredite und Konten, die die anderen nichts angehen, kannst du in deinem privaten Bereich ablegen – mit eigenem Passwort verschlüsselt.</p><a class="btn ghost sm" href="#haushalt">Privaten Bereich einrichten oder öffnen</a>`);
 
@@ -815,7 +817,7 @@ V.fahrzeuge=()=>{const y=String(new Date().getFullYear());
  +`<button class="btn fab" data-new="vehicles">+ Fahrzeug</button>`};
 
 const CLBL={food:'Lebensmittel/Waren',drug:'Drogerie',eat:'Bewirtung',transport:'Fahrtkosten',clothes:'Kleidung',health:'Gesundheit',sport:'Sport',leisure:'Freizeit',media:'Medien/Software',phone:'Telefon/Internet',home:'Ausstattung',travel:'Reisekosten',rent:'Miete/Raumkosten',insurance:'Versicherungen',savings:'Sparen',beauty:'Pflege',education:'Fortbildung',gifts:'Geschenke',kids:'Kinder',kidstuff:'Kinder',petfood:'Tier',vet:'Tierarzt',donation:'Spenden',cash:'Bargeld',fees:'Gebühren/Bank',leisure2:'Freizeit'};
-const bizCat=e=>{const b=String(e.bcat||'');return CLBL[(e.imported?canonOf(e.title||''):canonOf((e.title||'')+' '+(e.note||'')))||bcatC(b)]||(b&&!/^(andere|sonstiges|other)$/i.test(b)?b:'Sonstiges')};
+const bizCat=e=>{if(e._ln||e.loan)return 'Zinsen';const b=String(e.bcat||'');return CLBL[(e.imported?canonOf(e.title||''):canonOf((e.title||'')+' '+(e.note||'')))||bcatC(b)]||(b&&!/^(andere|sonstiges|other)$/i.test(b)?b:'Sonstiges')};
 /* ---- Anteilige Geschäftskosten: ein Teil einer privaten Zahlung oder meines Anteils an gemeinsamen Kosten gehört zu einem Geschäft.
    Gespeichert wird nur die Regel (Stichwort oder einzelne Zahlung). Die Geschäftsbuchungen werden daraus berechnet, deshalb wirken Regeln auch rückwirkend.
    _bp ist nicht aufzählbar: So kann eine Zuordnung zu einem privaten Geschäft nie versehentlich mit einer gemeinsamen Ausgabe gespeichert werden. ---- */
@@ -824,19 +826,103 @@ const r2=x=>Math.round((x+Number.EPSILON)*100)/100;
 const bpNorm=t=>normT(t).replace(/\s+/g,' ').trim();
 const bpKeys=r=>String(r.key||'').split(',').map(bpNorm).filter(k=>k.length>1);
 const bpMine=(e,who)=>e._priv?num(e.amount):num(e.amount)*(shareMap(e)[who]||0);
-const bpHit=(r,e)=>{if(r.eid)return r.eid===e.id;if(r.ab&&String(e.date||'')<r.ab)return false;const a=num(r.amt);if(a&&Math.abs(Math.abs(num(e.amount))-a)>a*.1)return false;const t=' '+bpNorm(e.title);return bpKeys(r).some(k=>t.includes(' '+k))};
-function bpBuild(){BPARTS=[];const R=S.bizparts.filter(r=>S.biz.some(b=>b.id===r.biz));if(!R.length)return;
+const bpHit=(r,e)=>{if(r.eid)return r.eid===e.id;if(r.ab&&String(e.date||'')<r.ab)return false;const a=num(r.amt);if(a&&Math.abs(Math.abs(num(e.amount))-a)>a*(r.tol??.1))return false;const t=' '+bpNorm(e.title);return bpKeys(r).some(k=>t.includes(' '+k))};
+function bpBuild(){BPARTS=[];const BL=S.loans.filter(l=>S.biz.some(b=>b.id===l.biz)),R=S.bizparts.filter(r=>S.biz.some(b=>b.id===r.biz)).concat(BL.map(lnRule));if(!R.length)return;for(const l of BL)BPARTS.push(...lnVirt(l));
  // Einzelne Zahlung vor Betrag vor Stichwort
- const rk=r=>r.eid?0:num(r.amt)?1:2;R.sort((a,b)=>rk(a)-rk(b)||(b._u||0)-(a._u||0));
+ const rk=r=>r.eid?0:r.loan?.5:num(r.amt)?1:2;R.sort((a,b)=>rk(a)-rk(b)||(b._u||0)-(a._u||0));
  for(const e of S.expenses){if(e.settle||e.biz)continue;const got=new Map(),one=R.some(r=>r.eid===e.id);for(const r of R)if((!one||r.eid)&&!got.has(r.biz)&&bpHit(r,e))got.set(r.biz,r);let left=1;const L=[];
   for(const r of got.values()){const p=Math.min(left,num(r.p)/100),mine=bpMine(e,r.who||me),amt=r2(mine*p);if(p<=0||!amt)continue;left-=p;L.push({b:r.biz,p:p*100,amt,rid:r.id,mine});
-   BPARTS.push({id:e.id,title:e.title,date:e.date,note:e.note,bcat:e.bcat,imported:e.imported,paidBy:e.paidBy,split:e.split,kw:e.kw,shares:e.shares,photos:e.photos,_priv:e._priv,biz:r.biz,amount:amt,part:{p:p*100,of:num(e.amount),mine,sh:!e._priv}})}
-  if(L.length)Object.defineProperty(e,'_bp',{value:L,enumerable:false})}}
+   BPARTS.push({id:e.id,title:e.title,date:e.date,note:e.note,bcat:e.bcat,imported:e.imported,paidBy:e.paidBy,split:e.split,kw:e.kw,shares:e.shares,photos:e.photos,_priv:e._priv,acc:e.acc,loan:r.loan,biz:r.biz,amount:amt,part:{p:p*100,of:num(e.amount),mine,sh:!e._priv}})}
+  if(L.length)Object.defineProperty(e,'_bp',{value:L,enumerable:false})}
+ lnInterest()}
 const bpSum=e=>(e._bp||[]).reduce((s,x)=>s+x.amt,0);
 const amtN=e=>r2(num(e.amount)-(e._priv?bpSum(e):0)); // was von einer privaten Zahlung privat bleibt
 const bpPct=p=>String(Math.round(p*10)/10).replace('.',',')+' %';
 const bpTxt=e=>(e._bp||[]).map(x=>`🏢 ${bpPct(x.p)}${e._priv?'':' deines Anteils'} ${S.biz.find(b=>b.id===x.b)?.title||''}: ${money(x.amt)}`).join(' · ');
 const bpBtn=e=>mod('biz')&&S.biz.length&&!e.settle&&!e.biz?`<button class="btn ghost sm" data-bp="${esc(e.id)}">🏢 ${e._bp?'Anteil ändern':'Anteil Geschäft'}</button>`:'';
+/* ---- Kredite einer Firma: Wer zahlt die Rate, und was habe ich privat für meine Firmen gezahlt?
+   Raten von meinem Konto werden im Kontoauszug an Name und Betrag erkannt (Regel aus dem Kredit, kein doppelter Eintrag).
+   Raten, die die Firma oder jemand anderes zahlt, stehen nur bei der Firma. ---- */
+const LNBY={me:'Ich, von meinem privaten Konto',ext:'Jemand anderes',biz:'Die Firma selbst'};
+const mIdx=m=>{const[y,k]=String(m).split('-').map(Number);return y*12+k-1};
+const lnRule=l=>({id:'ln-'+l.id,biz:l.biz,p:100,key:l.key||l.lender||l.title,amt:l.rate,tol:.005,loan:l.id});
+const lnHit=(l,e)=>e.loan?e.loan===l.id:(!e.biz||e.biz===l.biz)&&num(l.rate)>0&&bpHit(lnRule(l),e);
+const lnV0=l=>l.v0||String(l.asOf||'').slice(0,7)||curMonth();
+const lnDue=(l,m)=>{const iv=+l.interval||1;return((mIdx(m)-mIdx(lnV0(l)))%iv+iv)%iv===0};
+const lnBy=(l,m)=>(l.pm||{})[m]||[...(l.turns||[])].filter(t=>!t.from||t.from<=m).sort((a,b)=>String(a.from).localeCompare(String(b.from))).pop()||{by:'me'};
+const lnWho=(l,t)=>t.by==='ext'?(t.name||'Jemand anderes'):t.by==='biz'?(S.biz.find(b=>b.id===l.biz)?.title||'Firma'):'du privat';
+const lnPaid=(l,m)=>S.expenses.filter(e=>!e.settle&&inMonth(e.date,m)&&lnHit(l,e));
+function lnVirt(l){const out=[],cur=curMonth(),fr=[lnV0(l),...Object.keys(l.pm||{}),...(l.turns||[]).map(t=>t.from).filter(Boolean)].sort()[0];
+ for(let m=fr,i=0;m<=cur&&i<240;m=mAdd(m,1),i++){if(!lnDue(l,m))continue;const t=lnBy(l,m);if(t.by==='me'||(l.book&&!l._priv)||lnPaid(l,m).length)continue;
+  out.push({id:'lnv-'+l.id+'-'+m,virt:l.id,loan:l.id,title:'Rate: '+l.title,date:m+'-01',amount:num(l.rate),biz:l.biz,_priv:l._priv,by:t.by,byName:lnWho(l,t)})}return out}
+const lnVRow=x=>`<div class="row" data-open="loans:${esc(x.virt)}"><span class="dot" style="background:var(--line)"></span><div class="t"><b>${esc(x.title)}</b><span>${esc(monLbl(x.date.slice(0,7)))} · gezahlt von ${esc(x.byName)}${x._ln?' · davon '+money(x._ln.int)+' Zinsen':''}</span></div><span class="amt">${money(x.amount)}</span></div>`;
+// Alles, was von meinem privaten Geld für eine Firma abging (und noch nicht als erstattet markiert ist)
+function advList(){const F=new Set(S.accounts.filter(a=>a.biz).map(a=>a.id)),L=[];
+ for(const e of S.expenses)if(!e.settle&&e.biz&&!e.reimbDone&&!F.has(e.acc)&&(e._priv||e.paidBy===me)&&(e.acc||e.reimb||e.loan)&&e.imported!=='splitwise')L.push({id:e.id,b:e.biz,amt:num(e.amount),title:e.title,date:e.date,loan:e.loan||S.loans.find(l=>l.biz===e.biz&&lnHit(l,e))?.id});
+ for(const x of BPARTS)if(!x.virt&&!F.has(x.acc))L.push({id:x.id,b:x.biz,amt:num(x.amount),title:x.title,date:x.date,loan:x.loan,p:x.part?.p});
+ return L.sort((a,b)=>String(b.date).localeCompare(String(a.date)))}
+const advBack=b=>S.pincome.filter(i=>i.back&&i.biz===b).reduce((s,i)=>s+num(i.amount),0);
+const sumA=L=>r2(L.reduce((s,x)=>s+x.amt,0));
+function advCard(b,y){const L=advList().filter(x=>x.b===b.id),bk=advBack(b.id),all=sumA(L),X={};for(const v of BPARTS)if(v.virt&&v.biz===b.id&&v.by==='ext')X[v.byName]=(X[v.byName]||0)+num(v.amount);
+ if(!L.length&&!bk&&!Object.keys(X).length)return '';const ln=sumA(L.filter(x=>x.loan));
+ return card('Privat für die Firma gezahlt',`<div class="big">${money(all-bk)}</div><p class="mute" style="margin:2px 0 10px">hast du der Firma bisher vorgestreckt</p><dl class="facts"><dt>Gezahlt insgesamt</dt><dd>${money(all)}</dd>${ln?`<dt>davon Kreditraten</dt><dd>${money(ln)}</dd>`:''}<dt>davon ${esc(y)}</dt><dd>${money(sumA(L.filter(x=>String(x.date).startsWith(y))))}</dd><dt>Zurückbekommen</dt><dd>${money(bk)}</dd>${Object.entries(X).map(([k,v])=>`<dt>${esc(k)} hat gezahlt</dt><dd>${money(v)}</dd>`).join('')}</dl>${PKEY?`<div class="acts"><button class="btn ghost sm" data-advback="${esc(b.id)}">Firma hat mir zurückgezahlt</button></div>`:''}`)}
+function lnBizCard(b){const L=S.loans.filter(l=>l.biz===b.id);return card('Kredite & Rückzahlungen',(L.length?L.map(l=>{const t=lnBy(l,curMonth());return row('loans',l,l.title,`Rate ${money(l.rate)} ${esc(IV[l.interval]||'monatlich')} · zahlt ${esc(lnWho(l,t))}`,`<span class="amt">${money(loanState(l).rest)}</span>`,null)}).join(''):'<p class="mute" style="margin:0">Kredit oder Darlehen der Firma, auch wenn du die Rate gerade privat zahlst.</p>')+`<div class="acts"><button class="btn sm" data-new="loans" data-pre-biz="${esc(b.id)}">+ Kredit oder Rückzahlung</button></div>`)}
+function lnMonths(l){if(!l.biz)return '';const cur=curMonth(),M=[];for(let m=mAdd(cur,1),i=0;M.length<7&&i<48;m=mAdd(m,-1),i++)if(lnDue(l,m))M.push(m);
+ return `<h3 style="margin:16px 0 4px">Wer zahlt die Rate?</h3><p class="mute wxs" style="margin:0 0 4px">Monat antippen, um es zu ändern. Raten von deinem Konto erkennt die App an „${esc(lnRule(l).key||'')}“ und ${money(l.rate)}.</p>${M.map(m=>{const P=lnPaid(l,m),t=lnBy(l,m),e=P[0];return `<div class="row" data-lnm="${esc(l.id)}:${m}"><span class="dot" style="background:${P.length||t.by!=='me'&&m<=cur?'var(--ok)':m>cur?'var(--line)':'var(--coral)'}"></span><div class="t"><b>${esc(monLbl(m))}</b><span>${P.length?`${e._priv||e.paidBy===me?'du privat':esc(nm(e.paidBy))} · ${money(P.reduce((s,x)=>s+num(x.amount),0))} am ${esc(fd(e.date))}`:esc(lnWho(l,t))+(m>cur?' · geplant':t.by==='me'?' · keine Zahlung gefunden':'')}</span></div>›</div>`}).join('')}`}
+let LNM=null;
+function openLnm(id,m){const l=S.loans.find(x=>x.id===id);if(!l)return;LNM={id,m};const t=lnBy(l,m),P=lnPaid(l,m);
+ openSheet(`<h2>Rate ${esc(monLbl(m))}<button class="x" data-close aria-label="Schließen">×</button></h2><p class="mute" style="margin-top:0">${esc(l.title)} · ${money(l.rate)}</p>${P.length?`<div class="note">In diesem Monat gibt es schon eine Zahlung: ${esc(P[0].title)}, ${money(P[0].amount)} am ${esc(fd(P[0].date))}. Sie zählt in jedem Fall.</div>`:''}
+ <div class="form" id="lnf"><label class="fld"><span>Wer zahlt?</span>${selO(Object.entries(LNBY),t.by,'id="ln_by"')}</label><label class="fld" id="ln_nw"${t.by==='ext'?'':' style="display:none"'}><span>Name (Person oder Firma)</span><input class="inl" id="ln_n" autocomplete="off" value="${esc(t.name||'')}"></label><label class="fld"><span>Gilt für</span>${selO([['ab','Ab diesem Monat'],['one','Nur diesen Monat']],'ab','id="ln_s"')}</label></div>
+ <div class="acts"><button class="btn" data-lnsave>Speichern</button><button class="btn ghost" data-open="loans:${esc(id)}">Zurück</button></div>
+ ${!P.length&&m<=curMonth()?`<div id="ln_pay"${t.by==='me'?'':' style="display:none"'}><h3 style="margin:18px 0 4px">Schon von dir gezahlt?</h3><p class="mute wxs" style="margin:0 0 8px">Nur nötig, wenn du diesen Kontoauszug nicht importierst. Sonst erkennt die App die Zahlung selbst.</p><div class="cmf"><input class="inl" id="ln_d" type="date" value="${m===curMonth()?ymd(new Date()):m+'-01'}"><button class="btn ghost" data-lnpay>Zahlung eintragen</button></div></div>`:''}`)}
+async function lnSave(){const l=S.loans.find(x=>x.id===LNM?.id);if(!l)return;const by=$('#ln_by').value,name=$('#ln_n').value.trim(),v={by,...(by==='ext'?{name}:{})},n={...l,pm:{...(l.pm||{})}},m=LNM.m;if(by==='ext'&&!name){toast('Bitte einen Namen eingeben.');$('#ln_n').focus();return}
+ if($('#ln_s').value==='one')n.pm[m]=v;else{for(const k in n.pm)if(k>=m)delete n.pm[k];n.turns=[...(l.turns||[]).filter(t=>!t.from||t.from<m),{from:m,...v}]}
+ const w=put(colOf('loans',l),l.id,n);toast('Gespeichert');openDetail('loans',l.id);await w}
+async function lnPay(){const l=S.loans.find(x=>x.id===LNM?.id),d=$('#ln_d').value;if(!l||!d)return;const pv=!!PKEY&&!!(l._priv||S.biz.find(b=>b.id===l.biz)?._priv);const w=put(pv?'priv:expenses':'expenses',uid(),{title:'Rate: '+l.title,amount:num(l.rate),date:d,paidBy:me,split:me,biz:l.biz,loan:l.id,by:me,ts:Date.now(),photos:[]});toast('Zahlung eingetragen');openDetail('loans',l.id);await w}
+function openBack(id){const b=S.biz.find(x=>x.id===id);if(!b)return;openSheet(`<h2>Zurückgezahlt<button class="x" data-close aria-label="Schließen">×</button></h2><p style="margin-top:0">${esc(b.title)} hat dir Geld zurückgezahlt. Das zählt als Eingang bei dir und nicht als Einnahme der Firma.</p><div class="form"><label class="fld half"><span>Betrag in €</span><input class="inl" id="bk_a" inputmode="decimal"></label><label class="fld half"><span>Datum</span><input class="inl" id="bk_d" type="date" value="${ymd(new Date())}"></label></div><div class="acts"><button class="btn" data-backsave="${esc(id)}">Speichern</button></div>`)}
+async function backSave(id){const a=numIn($('#bk_a').value),d=$('#bk_d').value,b=S.biz.find(x=>x.id===id);if(!(num(a)>0)||!d){toast('Betrag und Datum eingeben.');return}closeSheet();toast('Gespeichert');await put('priv:pincome',uid(),{title:'Rückzahlung von '+(b?.title||'Firma'),amount:num(a),date:d,biz:id,back:true,by:me,ts:Date.now()})}
+// Früherer Fehler: „Erstattet“ legte von privaten Auslagen eine Kopie im gemeinsamen Speicher ab. Kopie entfernen, Häkchen privat übernehmen.
+async function reimbFix(){if(!PKEY)return;const P=DATA['priv:expenses']||{};for(const[id,v]of Object.entries(DATA.expenses||{}))if(v&&!v._del&&v.reimbDone&&P[id]&&!P[id]._del){await put('priv:expenses',id,{...P[id],reimbDone:true});await del('expenses',id)}}
+
+/* ---- Zinsen und Tilgung: Betriebsausgabe sind nur die Zinsen. Berechnet aus Restschuld, Stand und Zinssatz, oder je Jahr mit dem Wert aus der Bescheinigung der Bank überschrieben (l.zins). ---- */
+const lnQ=l=>num(l.interest)/100/12*(+l.interval||1);
+const lnK=(l,m)=>Math.round((mIdx(m)-mIdx(String(l.asOf||ymd(new Date())).slice(0,7)))/(+l.interval||1));
+function planInt(l,m){const q=lnQ(l),r=num(l.rate);if(!q)return 0;let x=num(l.rest),k=lnK(l,m);if(k>=1){for(let j=1;j<k&&j<1200;j++)x=Math.max(0,x*(1+q)-r);return x*q}let i=0;for(let j=k;j<=0&&j>-1200;j++){const p=(x+r)/(1+q);i=p*q;x=p}return i}
+function restAt(l,m){const q=lnQ(l),r=num(l.rate);let x=num(l.rest),k=lnK(l,m);for(;k>0;k--)x=Math.max(0,x*(1+q)-r);for(;k<0;k++)x=(x+r)/(1+q);return r2(x)}
+const zinsKnown=(l,y)=>l.zins?.[y]!=null||num(l.interest)>0;
+const lnEntries=l=>[...S.expenses.filter(e=>!e.settle&&e.biz===l.biz&&lnHit(l,e)),...BPARTS.filter(x=>x.loan===l.id)].sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+function lnInterest(){for(const l of S.loans){if(!S.biz.some(b=>b.id===l.biz))continue;const Y={},seen=new Set();for(const x of lnEntries(l)){const m=String(x.date).slice(0,7),y=m.slice(0,4),a=Math.max(0,num(x.amount));(Y[y]=Y[y]||[]).push([x,seen.has(m)?0:Math.min(a,r2(planInt(l,m)))]);seen.add(m)}
+ for(const y in Y){const z=l.zins?.[y],P=Y[y];if(z!=null){const s=P.reduce((t,p)=>t+p[1],0);let left=num(z);P.forEach((p,i)=>{const v=i===P.length-1?left:r2(s?num(z)*p[1]/s:num(z)/P.length);p[1]=r2(v);left-=v})}for(const[x,i]of P)Object.defineProperty(x,'_ln',{value:{id:l.id,int:i},enumerable:false,configurable:true})}}}
+const amtE=x=>x._ln?x._ln.int:num(x.amount); // was steuerlich als Ausgabe zählt
+const lnSums=(l,y)=>{const L=lnEntries(l).filter(x=>String(x.date).startsWith(y)),t=L.reduce((s,x)=>s+num(x.amount),0),z=L.reduce((s,x)=>s+(x._ln?.int||0),0);return{n:L.length,z:r2(z),t:r2(t-z)}};
+let ZY='';
+function zinsBox(l){const cy=ymd(new Date()).slice(0,4),y=ZY||cy,s=lnSums(l,y),o=l.zins?.[y];return `<h3 style="margin:16px 0 4px">Zinsen und Tilgung</h3><div class="seg">${[String(cy-1),cy].map(k=>`<button data-zy="${k}" class="${k===y?'on':''}">${k}</button>`).join('')}</div><dl class="facts"><dt>Zinsen</dt><dd><b>${zinsKnown(l,y)?money(s.z):'fehlt noch'}</b>${o!=null?' (von dir eingetragen)':num(l.interest)?' (berechnet)':''}</dd><dt>Tilgung</dt><dd>${zinsKnown(l,y)?money(s.t):'–'}</dd><dt>Raten</dt><dd>${s.n}</dd></dl>
+ <div class="cmf"><input class="inl" id="zin" inputmode="decimal" placeholder="Zinsen ${y} laut Bank in €" value="${o!=null?esc(String(o).replace('.',',')):''}"><button class="btn ghost" data-zins="${esc(l.id)}:${y}">Speichern</button></div><p class="mute wxs">Den genauen Wert nennt die Jahresbescheinigung der Bank. Leer lassen: Die App rechnet mit dem Zinssatz${num(l.interest)?' ('+esc(String(l.interest).replace('.',','))+' %)':', den du unter „Bearbeiten“ einträgst'}.</p>`}
+
+/* ---- Jahresübersicht einer Firma: Grundlage für EÜR oder Bilanz, keine fertige Steuererklärung ---- */
+function bizReport(b,y){const Y=x=>String(x.date).startsWith(y),ex=[...S.expenses,...BPARTS].filter(e=>e.biz===b.id&&!e.settle&&Y(e)),inc=[...S.income,...S.pincome].filter(i=>i.biz===b.id&&!i.back&&Y(i)),sum=(L,f)=>r2(L.reduce((s,x)=>s+f(x),0)),cat={};
+ for(const e of ex)if(!e._ln){const k=bizCat(e);cat[k]=(cat[k]||0)+num(e.amount)}
+ const L=S.loans.filter(l=>l.biz===b.id),lo=L.map(l=>({l,...lnSums(l,y),known:zinsKnown(l,y),rest:restAt(l,y===ymd(new Date()).slice(0,4)?curMonth():y+'-12')})),z=r2(lo.reduce((s,x)=>s+x.z,0)),adv=advList().filter(x=>x.b===b.id&&Y(x)),back=S.pincome.filter(i=>i.back&&i.biz===b.id&&Y(i)),ext={},vat={};
+ for(const v of ex)if(v.virt&&v.by==='ext')ext[v.byName]=(ext[v.byName]||0)+num(v.amount);for(const e of ex)for(const[p,a]of Object.entries(e.vat||{}))vat[p]=(vat[p]||0)+num(a);
+ const ein=sum(inc,x=>num(x.amount)),aus=r2(Object.values(cat).reduce((s,v)=>s+v,0)+z),W=[];
+ if(!inc.length)W.push('Es sind keine Einnahmen eingetragen. Ohne sie ist das Ergebnis nicht aussagekräftig.');
+ for(const x of lo)if(x.n&&!x.known)W.push(`Bei „${x.l.title}“ fehlt der Zinssatz oder der Zinsbetrag ${y}. Die Raten zählen deshalb komplett als Tilgung.`);
+ for(const l of L){let k=0;for(let m=y+'-01';m<=y+'-12'&&m<=curMonth();m=mAdd(m,1))if(m>=lnV0(l)&&lnDue(l,m)&&lnBy(l,m).by==='me'&&!lnPaid(l,m).length)k++;if(k)W.push(`Bei „${l.title}“ ${k===1?'fehlt 1 Rate':'fehlen '+k+' Raten'} (keine Zahlung gefunden).`)}
+ if(cat.Sonstiges)W.push(`${money(cat.Sonstiges)} stehen unter „Sonstiges“. Bitte prüfen, wozu sie gehören. Kreditraten gehören zu einem Kredit.`);
+ if(ex.some(e=>!e._ln))W.push('Die Kategorien hat die App am Namen erkannt. Bitte vor allem „Bewirtung“ prüfen.');
+ const big=ex.filter(e=>!e._ln&&num(e.amount)>800);if(big.length)W.push(`${big.length===1?'1 Ausgabe':big.length+' Ausgaben'} über 800 €: Bei Anschaffungen prüfen, ob abgeschrieben werden muss.`);
+ const acc=S.accounts.filter(a=>a.biz===b.id);
+ return{b,y,ein,cat:Object.entries(cat).sort((a,c)=>c[1]-a[1]),z,aus,erg:r2(ein-aus),lo,til:r2(lo.reduce((s,x)=>s+x.t,0)),einl:sumA(adv),entn:sum(back,x=>num(x.amount)),offen:r2(sumA(advList().filter(x=>x.b===b.id))-advBack(b.id)),ext:Object.entries(ext),vat:Object.entries(vat),acc,W,part:y===ymd(new Date()).slice(0,4)}}
+const repSec=R=>[['Einnahmenüberschuss '+R.y,[['Betriebseinnahmen',R.ein],...R.cat.map(([k,v])=>['Ausgaben: '+k,-v]),['Ausgaben: Schuldzinsen',-R.z],['Summe Ausgaben',-R.aus,1],['Ergebnis',R.erg,1]]],
+ ['Zählt nicht zum Ergebnis',[['Tilgung von Krediten',R.til],['Privat für die Firma gezahlt (Einlagen)',R.einl],['An dich zurückgezahlt (Entnahmen)',R.entn],...R.ext.map(([k,v])=>['Raten gezahlt von '+k,v]),...R.vat.map(([p,a])=>['Vorsteuer '+p+' % (auf Bons erkannt)',a])]],
+ ...(R.lo.length?[['Kredite',R.lo.flatMap(x=>[[x.l.title+(x.l.lender?' ('+x.l.lender+')':'')+': Restschuld '+(R.part?'heute':'31.12.'+R.y)+', geschätzt',x.rest],['   davon '+R.y+' Zinsen'+(x.l.zins?.[R.y]!=null?' laut Bank':', berechnet'),x.known?x.z:null],['   davon '+R.y+' Tilgung',x.known?x.t:null]])]]:[]),
+ ['Zusätzlich für eine Bilanz',[...R.acc.map(a=>['Firmenkonto '+a.title+(a.asOf?', Stand '+fd(a.asOf):''),num(a.balance)]),['Verbindlichkeit: von dir vorgestreckt, noch offen (heute)',R.offen]]]];
+const repHTML=R=>repSec(R).map(([h,L])=>`<h2>${esc(h)}</h2><table class="rep">${L.map(([k,v,s])=>`<tr${s?' class="s"':''}><td>${esc(k).replace(/^ +/,'– ')}</td><td>${v==null?'fehlt':money(v)}</td></tr>`).join('')}</table>`).join('')+(R.W.length?`<h2>Vorher prüfen</h2><ul>${R.W.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:'')+`<p class="rn">Alle Beträge brutto, wie bezahlt. Wer Umsatzsteuer abführt, muss sie herausrechnen. Für eine Bilanz fehlen Lagerbestand, offene Rechnungen, Anlagevermögen und Abschreibungen. Diese Übersicht ist eine Arbeitshilfe für die Steuerberatung und ersetzt weder die Anlage EÜR noch einen Jahresabschluss.</p>`;
+let REP=null;
+function openRep(id,y){const b=S.biz.find(x=>x.id===id);if(!b)return;REP={id,y};const cy=+ymd(new Date()).slice(0,4),R=bizReport(b,y);openSheet(`<h2>Jahresübersicht<button class="x" data-close aria-label="Schließen">×</button></h2><p class="mute" style="margin-top:0">${esc(b.title)}${R.part?' · Jahr läuft noch':''}</p><div class="seg">${[cy-2,cy-1,cy].map(k=>`<button data-repy="${k}" class="${String(k)===y?'on':''}">${k}</button>`).join('')}</div><div class="repb">${repHTML(R)}</div><div class="acts"><button class="btn" data-repprint>PDF / Drucken</button><button class="btn ghost" data-repcsv>Übersicht (CSV)</button><button class="btn ghost" data-bizcsv="${esc(id)}">Alle Buchungen (CSV)</button></div>`)}
+const repName=b=>String(b.title).normalize('NFKD').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'firma';
+function repPrint(){const b=S.biz.find(x=>x.id===REP?.id);if(!b)return;let a=document.getElementById('printarea');if(!a){a=document.createElement('div');a.id='printarea';document.body.appendChild(a)}a.innerHTML=`<h1>${esc(b.title)}: Jahresübersicht ${esc(REP.y)}</h1><p>Erstellt am ${esc(new Date().toLocaleDateString('de-DE'))}</p>`+repHTML(bizReport(b,REP.y));addEventListener('afterprint',()=>{a.innerHTML=''},{once:true});window.print()}
+function repCsv(){const b=S.biz.find(x=>x.id===REP?.id);if(!b)return;const R=bizReport(b,REP.y),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',L=[['Bereich','Position','Betrag']];for(const[h,P]of repSec(R))for(const[k,v]of P)L.push([h,k.trim(),v==null?'':num(v).toFixed(2).replace('.',',')]);for(const w of R.W)L.push(['Vorher prüfen',w,'']);download(repName(b)+'-euer-'+R.y+'.csv','\ufeff'+L.map(r=>r.map(q).join(';')).join('\n'),'text/csv')}
 let BP=null;
 function openBp(o){const e=o.eid&&S.expenses.find(x=>x.id===o.eid),r=o.rid?S.bizparts.find(x=>x.id===o.rid):e?S.bizparts.find(x=>x.eid===e.id)||(e._bp?S.bizparts.find(x=>x.id===e._bp[0].rid):null):null;
  BP={rid:r?.id||'',eid:e?.id||r?.eid||'',scope:r?.eid?'one':'all',back:detail?.col==='budgets'?detail.id:''};
@@ -867,21 +953,22 @@ function bpCard(b,y){const R=S.bizparts.filter(r=>r.biz===b.id);return card('Ant
   return `<div class="row" data-bpr="${esc(r.id)}"><div class="t"><b>${r._priv?'🔒 ':''}${esc(r.eid?(e?.title||'Gelöschte Zahlung'):r.key)} · ${bpPct(num(r.p))}</b><span>${r.eid?'nur eine Zahlung':(num(r.amt)?'etwa '+money(r.amt)+' · ':'')+(r.ab?'ab '+esc(fd(r.ab)):'alle Zahlungen')} · ${L.length} in ${esc(y)}</span></div><span class="amt">${money(s)}</span></div>`}).join(''):`<p class="mute" style="margin:0">Handy zur Hälfte, dein Teil vom Internet, Porto … Ein Anteil gilt auch rückwirkend. Er zählt dann hier und nicht mehr bei dir privat.</p>`)+`<div class="acts"><button class="btn sm" data-bpnew="${esc(b.id)}">+ Kosten anteilig zuordnen</button></div>`)}
 V.geschaefte=()=>{if(!S.biz.length)return card('Geschäfte & Firmen',`<p>Laden, Selbstständigkeit, Praxis, Verein, Vermietung … Lege ein oder mehrere Geschäfte an. Ausgaben und Einnahmen, die dazugehören, laufen dann <b>nicht</b> in eure Haushalts- oder deine Privatrechnung.</p><ul><li>Beim Kontoauszug erkennt die App Umsätze am Namen des Geschäfts oder an Stichwörtern – oder du tippst „🏢 Geschäft“.</li><li>Bons und Ausgaben kannst du im Formular einem Geschäft zuordnen.</li><li>Pro Geschäft: Monat, Jahr, Kategorien, Export für die Steuerberatung.</li></ul><div class="acts"><button class="btn" data-new="biz">+ Geschäft anlegen</button></div>`);
  const b=S.biz.find(x=>x.id===sub.biz)||S.biz[0],m=sub.month||curMonth(),y=m.slice(0,4),label=monLbl(m);
- const ex=[...S.expenses,...BPARTS].filter(e=>e.biz===b.id&&!e.settle),inc=[...S.income,...S.pincome].filter(i=>i.biz===b.id),om=ex.filter(e=>inMonth(e.date,m)),im=inc.filter(i=>inMonth(i.date,m));
- const sum=L=>L.reduce((s,x)=>s+num(x.amount),0),oy=ex.filter(e=>String(e.date).startsWith(y)),iy=inc.filter(i=>String(i.date).startsWith(y));
+ const ex=[...S.expenses,...BPARTS].filter(e=>e.biz===b.id&&!e.settle),inc=[...S.income,...S.pincome].filter(i=>i.biz===b.id&&!i.back),om=ex.filter(e=>inMonth(e.date,m)),im=inc.filter(i=>inMonth(i.date,m));
+ const sum=L=>L.reduce((s,x)=>s+amtE(x),0),tilM=om.reduce((s,x)=>s+(x._ln?num(x.amount)-x._ln.int:0),0),tilY=ex.filter(e=>e._ln&&String(e.date).startsWith(y)).reduce((s,x)=>s+num(x.amount)-x._ln.int,0),oy=ex.filter(e=>String(e.date).startsWith(y)),iy=inc.filter(i=>String(i.date).startsWith(y));
  const reimb=ex.filter(e=>e.reimb&&!e.reimbDone),ctr=S.contracts.filter(c=>c.biz===b.id),docs=S.docs.filter(d=>d.biz===b.id);
- const byC={};for(const e of om){const k=bizCat(e);byC[k]=(byC[k]||0)+num(e.amount)}
+ const byC={};for(const e of om){const k=bizCat(e),a=amtE(e);if(a)byC[k]=(byC[k]||0)+a}
  const lm=lastMonthOf([...ex,...inc]);
  return (`<div class="seg">${S.biz.map(x=>`<button data-bz="${esc(x.id)}" class="${x.id===b.id?'on':''}">${x._priv?'🔒 ':''}${esc(x.title)}</button>`).join('')}<button data-new="biz">+</button></div>`)
  +`<div class="mnav"><button data-mon="-1" aria-label="Vormonat">‹</button><b>${esc(label)}</b><button data-mon="1" aria-label="Nächster Monat">›</button></div>`
  +(!om.length&&!im.length&&lm&&lm!==m?`<div class="note">In ${esc(label)} nichts gebucht. Zuletzt: <b>${esc(monLbl(lm))}</b> <button class="btn sm" data-pmgo="${lm}">Dorthin</button></div>`:'')
  +card((b._priv?'🔒 ':'')+esc(b.title),`<div class="big"${sum(im)-sum(om)<0?' style="color:var(--coral)"':''}>${money(sum(im)-sum(om))}</div><p class="mute" style="margin:2px 0 10px">Ergebnis ${esc(label)}${b._priv?' · nur du siehst dieses Geschäft':''}</p>
-  <dl class="facts"><dt>Einnahmen</dt><dd>${money(sum(im))}</dd><dt>Ausgaben</dt><dd>− ${money(sum(om))}</dd><dt>Jahr ${esc(y)}</dt><dd>${money(sum(iy))} ein · ${money(sum(oy))} aus · <b>${money(sum(iy)-sum(oy))}</b></dd><dt>Fixkosten</dt><dd>${money(ctr.reduce((s,c)=>s+monthly(c),0))} / Monat</dd>${(()=>{const v={};for(const e of om)for(const[p,a]of Object.entries(e.vat||{}))v[p]=(v[p]||0)+num(a);return Object.keys(v).length?`<dt>Vorsteuer (erkannt)</dt><dd>${Object.entries(v).map(([p,a])=>p+' %: '+money(a)).join(' · ')}</dd>`:''})()}</dl>
+  <dl class="facts"><dt>Einnahmen</dt><dd>${money(sum(im))}</dd><dt>Ausgaben</dt><dd>− ${money(sum(om))}</dd><dt>Jahr ${esc(y)}</dt><dd>${money(sum(iy))} ein · ${money(sum(oy))} aus · <b>${money(sum(iy)-sum(oy))}</b></dd>${tilM||tilY?`<dt>Tilgung</dt><dd>${money(tilM)} · im Jahr ${money(tilY)} <span class="mute">(zählt nicht zum Ergebnis)</span></dd>`:''}<dt>Fixkosten</dt><dd>${money(ctr.reduce((s,c)=>s+monthly(c),0))} / Monat</dd>${(()=>{const v={};for(const e of om)for(const[p,a]of Object.entries(e.vat||{}))v[p]=(v[p]||0)+num(a);return Object.keys(v).length?`<dt>Vorsteuer (erkannt)</dt><dd>${Object.entries(v).map(([p,a])=>p+' %: '+money(a)).join(' · ')}</dd>`:''})()}</dl>
   ${Object.keys(byC).length?`<p class="mute" style="margin:8px 0 0">${Object.entries(byC).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+' '+money(v)).join(' · ')}</p>`:''}
-  <div class="acts"><button class="btn ghost sm" data-new="expenses" data-pre-biz="${esc(b.id)}">+ Ausgabe</button><button class="btn ghost sm" data-new="income" data-pre-biz="${esc(b.id)}">+ Einnahme</button><button class="btn ghost sm" data-bizcsv="${esc(b.id)}">Export ${esc(y)} (CSV)</button><button class="btn ghost sm" data-open="biz:${esc(b.id)}">Bearbeiten</button></div>`)
+  <div class="acts"><button class="btn ghost sm" data-new="expenses" data-pre-biz="${esc(b.id)}">+ Ausgabe</button><button class="btn ghost sm" data-new="income" data-pre-biz="${esc(b.id)}">+ Einnahme</button><button class="btn ghost sm" data-rep="${esc(b.id)}:${esc(y)}">📄 EÜR & Export</button><button class="btn ghost sm" data-open="biz:${esc(b.id)}">Bearbeiten</button></div>`)
  +(reimb.length?card('Offene Auslagen (Firma muss erstatten)',reimb.map(e=>`<div class="row">${dot(e.paidBy)}<div class="t"><b>${esc(e.title)}</b><span>${esc(nm(e.paidBy))} · ${esc(fd(e.date))}</span></div><button class="btn sm" data-reimb="${esc(e.id)}">Erstattet</button></div>`).join('')):'')
  +card('Einnahmen',im.length?im.sort((a,c)=>String(c.date).localeCompare(String(a.date))).map(i=>`<div class="row"><span class="dot" style="background:var(--ok)"></span><div class="t"><b>${esc(i.title||'Einnahme')}</b><span>${esc(fd(i.date))}</span></div><span class="amt" style="color:var(--ok)">+${money(i.amount)}</span></div>`).join(''):empty('Keine Einnahmen in diesem Monat.'))
- +card('Ausgaben & Belege',om.length?om.sort((a,c)=>String(c.date).localeCompare(String(a.date))).map(expRow).join(''):empty('Keine Ausgaben in diesem Monat.'))
+ +card('Ausgaben & Belege',om.length?om.sort((a,c)=>String(c.date).localeCompare(String(a.date))).map(e=>e.virt?lnVRow(e):expRow(e)).join(''):empty('Keine Ausgaben in diesem Monat.'))
+ +lnBizCard(b)+advCard(b,y)
  +bpCard(b,y)
  +(ctr.length?card('Verträge',ctr.map(c=>row('contracts',c,c.title,money(c.cost)+' '+esc(IV[c.interval]||''),'',null)).join('')):'')
  +(docs.length?card('Dokumente',docs.map(d=>row('docs',d,d.title,esc(d.kind||''),'',null)).join('')):'')
@@ -891,7 +978,7 @@ const PETF=[['species','Tierart'],['birth','Geburtstag','date'],['breed','Rasse 
 const PART={futter:['🥣','Futter'],leckerli:['🦴','Leckerli'],ergaenzung:['🌿','Nahrungsergänzung'],beruhigung:['😌','Beruhigung'],medikament:['💊','Medikament'],pflege:['🧴','Pflege, Zecken, Flöhe']};
 const PCARE=['beruhigung','medikament','pflege'];
 const petCur=()=>S.pets.find(x=>x.id===sub.pet)||S.pets[0];
-const petPh=p=>[...(p.photos||[]),...(p.items||[]).flatMap(i=>i.photos||[])];
+const petPh=p=>[...(p.photos||[]),...(p.passPh||[]),...(p.items||[]).flatMap(i=>i.photos||[])];
 const petMeds=p=>(p.items||[]).filter(i=>['beruhigung','medikament'].includes(i.art)).map(i=>i.name+(i.dose?' ('+i.dose+')':'')+(i.when?', '+i.when:'')).join(' · ');
 const plT=x=>x.type==='mittel'?(PART[x.art]||['💊'])[0]+' '+(x.iname||'Mittel')+' gegeben':(PLT[x.type]||['','Eintrag']).join(' ').trim();
 const plWhen=x=>(x.date===ymd(new Date())?'heute':x.date===ymd(new Date(Date.now()-864e5))?'gestern':fd(x.date))+' '+(x.time||'');
@@ -904,6 +991,12 @@ function plAsk(v,last){openSheet(`<h2>Schon eingetragen<button class="x" data-cl
 let PLV=null;
 async function plQuick(v){const same=x=>x.type===v.type&&(x.item||'')===(v.item||''),last=plLast(v.pet,same);
  if(plAge(last)<(v.type==='mittel'&&PCARE.includes(v.art)?720:10)&&plAge(last)>-5)return plAsk(v,last);await plAdd(v)}
+// Heimtierausweis: eigene Fotos mit Beschriftung und Reihenfolge, dazu die wichtigsten Angaben
+const PASSF=[['passNo','Nummer des Ausweises'],['passDate','Ausgestellt am','date'],['passBy','Ausgestellt von (Tierarzt)'],['passRab','Tollwutimpfung gültig bis','date']];
+function passCard(p){const P=p.passPh||[];return card('📘 Heimtierausweis',`${P.length?`<div class="pgs">${P.map((x,i)=>`<div class="pg"><div class="ph">${phHTML([x])}</div><div class="pgt"><input class="inl" id="pc_${esc(x.id)}" data-passcap="${esc(x.id)}" autocomplete="off" aria-label="Beschriftung Seite ${i+1}" placeholder="Seite ${i+1}, z. B. Impfungen" value="${esc(x.cap||'')}"><div class="acts">${i?`<button class="btn ghost sm" data-passup="${esc(x.id)}" aria-label="Nach oben">↑</button>`:''}<label class="btn ghost sm">Ersetzen<input type="file" accept="image/*,application/pdf" hidden data-passfile="${esc(x.id)}"></label><button class="btn ghost sm" data-passdel="${esc(x.id)}">Löschen</button></div></div></div>`).join('')}</div>`:`<p class="mute" style="margin:0 0 8px">Fotografiere die wichtigen Seiten: Beschreibung, Chip, Impfungen, Behandlungen. Sie sind verschlüsselt gespeichert und auch ohne Internet da.</p>`}
+ <div class="acts"><label class="btn sm">📷 Seite fotografieren<input type="file" accept="image/*" capture="environment" hidden data-passfile=""></label><label class="btn ghost sm">🖼 Bilder oder PDF<input type="file" accept="image/*,application/pdf" multiple hidden data-passfile=""></label></div>
+ <div class="form" style="margin-top:12px">${PASSF.map(([k,l,t])=>`<label class="fld"><span>${esc(l)}</span><input id="pf_${k}" data-pf="${k}" type="${t||'text'}" value="${esc(p[k]||'')}"></label>`).join('')}</div><p class="mute wxs">Fürs Reisen brauchst du das Original. Die Fotos sind nur zum Nachschauen.</p>`)}
+async function passFiles(files,rid){const pid=petCur()?.id;for(const f of files){const n=await upload(f);if(!n)continue;const p=S.pets.find(x=>x.id===pid);if(!p)return;const L=[...(p.passPh||[])],i=L.findIndex(x=>x.id===rid);let old=null;if(rid&&i>=0){old=L[i];L[i]={...n,...(old.cap?{cap:old.cap}:{})}}else L.push(n);await put('pets',pid,{...p,passPh:L});if(old)rmFile(old.id)}}
 function petItems(p){const I=p.items||[];return (p.photos||[]).length?card('Fotos zuordnen',`<p class="mute" style="margin:0 0 8px">Im Steckbrief ${p.photos.length===1?'liegt 1 Foto':'liegen '+p.photos.length+' Fotos'}. Gehört etwas davon zu einem Futter oder Mittel?</p><div class="ph">${phHTML(p.photos)}</div><div class="acts"><button class="btn sm" data-pitass>Fotos zuordnen</button></div>`):''}
 function petItemsView(p){const I=p.items||[];return petItems(p)+(I.length?Object.keys(PART).filter(a=>I.some(i=>i.art===a)).map(a=>card(PART[a][0]+' '+PART[a][1],I.filter(i=>i.art===a).map(i=>{const l=plLast(p.id,x=>x.item===i.id);
   return `<div class="pit"><b>${esc(i.name)}</b>${i.dose||i.when?`<span>${esc([i.dose,i.when].filter(Boolean).join(' · '))}</span>`:''}${i.note?`<span class="mute" style="white-space:pre-line">${esc(i.note)}</span>`:''}${(i.photos||[]).length?`<div class="ph">${phHTML(i.photos)}</div>`:''}<span class="mute">${l?'Zuletzt '+esc(plWhen(l))+', '+esc(nm(l.by)):'Noch nicht eingetragen'}</span><div class="acts"><button class="btn sm" data-pitgive="${esc(i.id)}">✓ Gegeben</button><button class="btn ghost sm" data-pitedit="${esc(i.id)}">Bearbeiten</button>${mod('shopping')?`<button class="btn ghost sm" data-pitshop="${esc(i.id)}">🛒 Ist leer</button>`:''}</div></div>`}).join(''))).join('')
@@ -914,15 +1007,16 @@ let PAS=null;
 function pitAssign(){const p=petCur(),P=p?.photos||[];if(!P.length){closeSheet();return}PAS={sel:new Set(P.length===1?[P[0].id]:[]),pid:p.id};
  openSheet(`<h2>Fotos zuordnen<button class="x" data-close aria-label="Schließen">×</button></h2><p style="margin-top:0"><b>1. Tipp die Fotos an, die zusammengehören</b></p><div class="ph pas">${P.map(x=>`<figure data-pass="${esc(x.id)}" class="${PAS.sel.has(x.id)?'on':''}">${x.t==='pdf'?'<span class="pdf">PDF</span>':`<img data-ph="${esc(x.id)}" data-ty="${esc(x.type||'image/jpeg')}" alt="Foto">`}</figure>`).join('')}</div>
  <p><b>2. Wozu gehören sie?</b></p><div class="form" id="pasf"><label class="fld">${selO([['','Etwas Neues'],...(p.items||[]).map(i=>[i.id,(PART[i.art]||[''])[0]+' '+i.name])],'','id="pas_i"')}</label>
- <div id="pas_n" class="form" style="width:100%"><label class="fld"><span>Name</span><input class="inl" id="pas_t" autocomplete="off" placeholder="So heißt es auf der Packung"></label><label class="fld"><span>Art</span>${selO([...Object.entries(PART).map(([k,[i,l]])=>[k,i+' '+l]),['doc','🗂 Dokument (Impfpass, Versicherung …)']],'futter','id="pas_a"')}</label></div></div>
+ <div id="pas_n" class="form" style="width:100%"><label class="fld"><span>Name</span><input class="inl" id="pas_t" autocomplete="off" placeholder="So heißt es auf der Packung"></label><label class="fld"><span>Art</span>${selO([...Object.entries(PART).map(([k,[i,l]])=>[k,i+' '+l]),['pass','📘 Heimtierausweis'],['doc','🗂 Dokument (Versicherung …)']],'futter','id="pas_a"')}</label></div></div>
  <p id="pas_m" role="status" style="color:var(--coral);font-weight:600"></p><div class="acts"><button class="btn" data-passave>Zuordnen</button><button class="btn ghost" data-close>Fertig</button></div>`)}
 async function pasSave(){const p=S.pets.find(x=>x.id===PAS?.pid);if(!p)return;const say=t=>{$('#pas_m').textContent=t},ph=(p.photos||[]).filter(x=>PAS.sel.has(x.id)),iid=$('#pas_i').value,t=$('#pas_t').value.trim(),a=$('#pas_a').value;
- if(!ph.length)return say('Bitte erst ein Foto antippen.');if(!iid&&!t)return say('Bitte einen Namen eingeben.');
+ if(!ph.length)return say('Bitte erst ein Foto antippen.');if(!iid&&!t&&a!=='pass')return say('Bitte einen Namen eingeben.');
  const n={...p,photos:(p.photos||[]).filter(x=>!PAS.sel.has(x.id))};let what;
  if(iid){n.items=(p.items||[]).map(i=>i.id===iid?{...i,photos:[...(i.photos||[]),...ph]}:i);what=n.items.find(i=>i.id===iid)?.name}
+ else if(a==='pass'){what='Heimtierausweis';n.passPh=[...(p.passPh||[]),...ph.map(x=>t?{...x,cap:t}:x)]}
  else if(a==='doc'){what='Dokumente: '+t;await put('docs',uid(),{title:t,kind:DOCK.find(k=>/tier/i.test(k))||DOCK[DOCK.length-1],owner:p.id,photos:ph,by:me,ts:Date.now()})}
  else{what=t;n.items=[...(p.items||[]),{id:uid(),name:t,art:a,photos:ph}]}
- const w=put('pets',p.id,n);toast('Zugeordnet zu '+what);if(n.photos.length)pitAssign();else{closeSheet();sub.pt=a==='doc'&&!iid?'s':'m';render()}await w}
+ const w=put('pets',p.id,n);toast('Zugeordnet zu '+what);if(n.photos.length)pitAssign();else{closeSheet();sub.pt=['doc','pass'].includes(a)&&!iid?'s':'m';render()}await w}
 function pitForm(i){openForm('petItems',i||null)}
 async function pitSave(o){const p=petCur(),it=formItem;if(!p)return;const id=it?.id||uid(),v={...(it||{}),...o,id,photos:formPhotos},L=p.items||[];closeSheet();toast('Gespeichert');sub.pt='m';await put('pets',p.id,{...p,items:it?L.map(x=>x.id===id?v:x):[...L,v]});render()}
 async function pitDel(id){const p=petCur(),i=(p?.items||[]).find(x=>x.id===id);if(!i)return;closeSheet();const w=put('pets',p.id,{...p,items:p.items.filter(x=>x.id!==id),photos:[...(p.photos||[]),...(i.photos||[])]});toast(i.name+' entfernt'+((i.photos||[]).length?'. Fotos liegen wieder im Steckbrief.':''));await w;render()}
@@ -936,8 +1030,8 @@ V.tiere=()=>{if(!S.pets.length)return card('Haustiere',empty('Noch kein Tier ang
   return tabs+card('Schnell eintragen',`<div class="acts" style="margin:0">${Object.entries(PLT).map(([k,[i,l]])=>`<button class="btn ghost sm" data-plq="${esc(p.id)}:${k}">${i} ${esc(l)}</button>`).join('')}${(p.items||[]).filter(i=>i.art!=='futter').map(i=>`<button class="btn ghost sm" data-pitgive="${esc(i.id)}">${(PART[i.art]||['💊'])[0]} ${esc(i.name)}</button>`).join('')}</div>`)
   +(w.length?card('Gewicht',w.map(x=>`<div class="hb"><span>${esc(fd(x.date))}</span><div class="bar"><i style="width:${num(x.value)/wm*100}%"></i></div><b>${esc(String(x.value).replace('.',','))} kg</b></div>`).join('')):'')
   +card('Tagebuch',(h?'<p class="mute wxs" style="margin:0 0 6px">Antippen zum Ändern, × zum Löschen.</p>':'')+h||empty('Noch keine Einträge.'))}
- return tabs+`<div class="note">Speichert, sobald du ein Feld verlässt.</div>`+card(esc(p.name),`<div class="form"><label class="fld"><span>Name</span><input id="pf_name" data-pf="name" value="${esc(p.name||'')}"></label>${PETF.map(([k,l,t])=>`<label class="fld"><span>${esc(l)}</span>${t==='area'?`<textarea id="pf_${k}" data-pf="${k}" rows="3">${esc(p[k]||'')}</textarea>`:`<input id="pf_${k}" data-pf="${k}" type="${t||'text'}" value="${esc(p[k]||'')}">`}</label>`).join('')}<label class="chk"><input type="checkbox" id="pf_care" data-pfc="care"${p.care!==false?' checked':''}> Darf nicht allein bleiben (Warnung im Kalender)</label></div>
- <h3 style="margin-top:16px">Fotos & Dokumente (Impfpass, Versicherung)</h3><div class="ph">${phHTML(p.photos||[],true)}</div>${upBtns(true)}${(p.photos||[]).length?'<div class="acts"><button class="btn sm" data-pitass>Fotos zuordnen</button></div><p class="mute wxs">Zum Beispiel zu einem Futter, einem Beruhigungsmittel oder den Dokumenten.</p>':''}<div class="acts"><button class="btn ghost sm" data-delpet="${esc(p.id)}">Tier entfernen</button></div>`)
+ return tabs+`<div class="note">Speichert, sobald du ein Feld verlässt.</div>`+passCard(p)+card(esc(p.name),`<div class="form"><label class="fld"><span>Name</span><input id="pf_name" data-pf="name" value="${esc(p.name||'')}"></label>${PETF.map(([k,l,t])=>`<label class="fld"><span>${esc(l)}</span>${t==='area'?`<textarea id="pf_${k}" data-pf="${k}" rows="3">${esc(p[k]||'')}</textarea>`:`<input id="pf_${k}" data-pf="${k}" type="${t||'text'}" value="${esc(p[k]||'')}">`}</label>`).join('')}<label class="chk"><input type="checkbox" id="pf_care" data-pfc="care"${p.care!==false?' checked':''}> Darf nicht allein bleiben (Warnung im Kalender)</label></div>
+ <h3 style="margin-top:16px">Weitere Fotos & Dokumente</h3><div class="ph">${phHTML(p.photos||[],true)}</div>${upBtns(true)}${(p.photos||[]).length?'<div class="acts"><button class="btn sm" data-pitass>Fotos zuordnen</button></div><p class="mute wxs">Zum Beispiel zu einem Futter, einem Beruhigungsmittel oder den Dokumenten.</p>':''}<div class="acts"><button class="btn ghost sm" data-delpet="${esc(p.id)}">Tier entfernen</button></div>`)
  +`<button class="btn fab" data-new="pets">+ Tier</button>`};
 
 V.essen=()=>{
@@ -1090,7 +1184,13 @@ function render(force){const m=$('#main'),bg=lastView===view+phase&&(force===tru
  if(bg&&m)for(const e of m.querySelectorAll('input,textarea,select')){if(e.type==='file'||e.id==='chatin')continue;const k=inKey(e);if(k)snap.push([k,e.type==='checkbox'||e.type==='radio'?e.checked:e.value,e.type==='checkbox'||e.type==='radio'])}
  render0();lastView=view+phase;
  if(snap.length){const by={};for(const e of m.querySelectorAll('input,textarea,select'))by[inKey(e)]=e;for(const[k,v,c]of snap){const e=by[k];if(!e)continue;if(c)e.checked=v;else if(e.value!==v)e.value=v}}}
+// Beim Wechsel von einem Textfeld ins nächste kurz warten: Sonst ersetzt das Neuzeichnen das gerade angetippte Feld und die Eingabe geht verloren
+let EDT=false,EDTT=0;
+document.addEventListener('change',e=>{if(e.target.matches?.('#main input:not([type=checkbox]):not([type=radio]):not([type=file]),#main textarea')){EDT=true;clearTimeout(EDTT);EDTT=setTimeout(()=>{EDT=false;if(pending)render()},350)}},true);
+// Ein Tipp auf einen Knopf zeichnet dagegen sofort neu
+document.addEventListener('click',e=>{if(!e.target.closest?.('input,textarea,label,select'))EDT=false},true);
 function render0(){
+ if(EDT){pending=true;return}
  // Formulare im Inhalt, in die gerade getippt wird, nicht durch Hintergrund-Sync ersetzen
  {const df=$('#main form[data-dirty]');if(df&&Date.now()-(+df.dataset.dirty||0)<180000){pending=true;return}}
  const m=$('#main'),ae=document.activeElement;let keep=null;
@@ -1114,7 +1214,7 @@ document.addEventListener('input',e=>{const f=e.target.closest?.('#main form');i
 document.addEventListener('submit',e=>{delete e.target.dataset.dirty},true);
 document.addEventListener('click',e=>{if(!e.target.closest?.('form[data-dirty]'))clearDirty()},true);
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pending&&!$('#main').contains(document.activeElement))render(true)},0));
-function route(){clearDirty();if(!$('#sheet').classList.contains('hide'))closeSheet();const ae=document.activeElement;if(ae&&$('#main').contains(ae)&&!ae.hasAttribute('data-keep'))ae.blur();pending=false;const h=location.hash.slice(1),pv=view;view=V[h]?h:'start';if(pv!==view){if(view==='privat'||(view==='geld'&&sub.geld==='ich'))sub.pmSet=0;if(view==='listen'&&pv!=='listen'&&!sub.keepList)sub.list='';sub.keepList=0}render();scrollTo(0,0)}
+function route(){EDT=false;clearDirty();if(!$('#sheet').classList.contains('hide'))closeSheet();const ae=document.activeElement;if(ae&&$('#main').contains(ae)&&!ae.hasAttribute('data-keep'))ae.blur();pending=false;const h=location.hash.slice(1),pv=view;view=V[h]?h:'start';if(pv!==view){if(view==='privat'||(view==='geld'&&sub.geld==='ich'))sub.pmSet=0;if(view==='listen'&&pv!=='listen'&&!sub.keepList)sub.list='';sub.keepList=0}render();scrollTo(0,0)}
 addEventListener('hashchange',route);
 
 /* ================= Formulare ================= */
@@ -1152,11 +1252,11 @@ const SPEC={
   {k:'book',l:'Automatisch in die Abrechnung buchen',t:'check',ifn:['payer','jeder']},{k:'first',l:'Nächste/erste Abbuchung am',t:'date',if:['book','on']},...CATF(),...BIZF(),{k:'number',l:'Kunden- / Vertragsnummer'},
   {k:'end',l:'Laufzeit endet am',t:'date',half:1},{k:'notice',l:'Kündigungsfrist in Wochen',t:'num',half:1,d:4},{k:'renew',l:'Verlängert sich automatisch um (Monate)',t:'num',d:12},{k:'note',l:'Notiz',t:'area'}],
  loans:()=>[{k:'title',l:'Kredit / Abzahlung',r:1},{k:'lender',l:'Bei wem?'},...PRIVF('loans'),{k:'rest',l:'Restschuld in €',t:'num',half:1,r:1},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},
-  {k:'rate',l:'Rate in €',t:'num',half:1,r:1},{k:'interval',l:'pro',t:'select',half:1,o:Object.entries(IV)},{k:'interest',l:'Zinssatz % (optional)',t:'num'},
+  {k:'rate',l:'Rate in €',t:'num',half:1,r:1},{k:'interval',l:'pro',t:'select',half:1,o:Object.entries(IV)},{k:'interest',l:'Zinssatz % pro Jahr',t:'num'},
   {k:'payer',l:'Wird abgebucht von',t:'select',o:A(),d:me,ifnot:'priv'},{k:'share',l:'Wen betrifft es?',t:'select',o:SPLITO(),d:'key',ifnot:'priv'},{k:'shares',l:'Anteile in %',t:'pct',o:A(),if:['share','custom']},
-  {k:'book',l:'Raten automatisch in die Abrechnung buchen',t:'check',ifnot:'priv'},{k:'first',l:'Nächste/erste Rate am',t:'date',if:['book','on']},...BIZF(),{k:'note',l:'Notiz',t:'area'}],
+  {k:'book',l:'Raten automatisch in die Abrechnung buchen',t:'check',ifnot:'priv'},{k:'first',l:'Nächste/erste Rate am',t:'date',if:['book','on']},...BIZF(),...(mod('biz')&&S.biz.length?[...(formItem?.turns?[]:[{k:'by',l:'Wer zahlt die Rate gerade?',t:'select',o:Object.entries(LNBY),d:'me',ifn:['biz','']},{k:'byName',l:'Name, falls jemand anderes zahlt',ifn:['biz','']}]),{k:'key',l:'Name des Empfängers im Kontoauszug (daran erkennt die App die Raten)',ifn:['biz','']}]:[]),{k:'note',l:'Notiz',t:'area'}],
  accounts:()=>[{k:'title',l:'Konto (z. B. Gemeinschaftskonto)',r:1},{k:'bank',l:'Bank (keine IBAN!)'},{k:'kind',l:'Art',t:'select',o:ACCK.map(k=>[k,k])},...PRIVF('accounts'),{k:'owner',l:'Gehört',t:'select',o:[['alle','Allen'],...A()],ifnot:'priv'},
-  {k:'balance',l:'Kontostand in €',t:'num',half:1},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},{k:'note',l:'Notiz',t:'area'}],
+  {k:'balance',l:'Kontostand in €',t:'num',half:1},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},...BIZF().map(f=>({...f,l:'Firmenkonto von'})),{k:'note',l:'Notiz',t:'area'}],
  vehicles:()=>[{k:'title',l:'Fahrzeug (z. B. VW Golf)',r:1},{k:'plate',l:'Kennzeichen',half:1},{k:'km',l:'Kilometerstand',half:1},{k:'owner',l:'Fährt hauptsächlich',t:'select',o:[['alle','Alle'],...A()]},
   {k:'tuev',l:'Nächster TÜV',t:'date',half:1},{k:'service',l:'Nächste Inspektion',t:'date',half:1},{k:'tires',l:'Nächster Reifenwechsel',t:'date',half:1},{k:'ins',l:'Versicherung',half:1},{k:'note',l:'Notiz',t:'area'}],
  biz:()=>[{k:'title',l:'Name (z. B. Mein Laden, Praxis, Vermietung)',r:1},...PRIVF('biz'),{k:'kind',l:'Art (Laden, Selbstständig, Verein …)'},{k:'keys',l:'Erkennen an: Stichwörter aus Kontoauszügen, mit Komma (z. B. Firmenname, Lieferanten)'},{k:'owners',l:'Wer ist beteiligt?',t:'multi',o:A()},{k:'note',l:'Notiz (Steuerberater, Ansprechpartner …)',t:'area'}],
@@ -1187,7 +1287,8 @@ async function saveForm(){
  if(formCol==='petItems'){await pitSave(o);return}
  if(formCol==='events'&&o.d2&&o.d2<o.d1)o.d2=o.d1;
  if(formCol==='expenses'&&'amount' in o){const a=Math.abs(num(o.amount));o.amount=o.refund?-a:a;if(o.cats&&o.refund){const c={};for(const[k,x]of Object.entries(o.cats))c[k]=-Math.abs(num(x));o.cats=c}}
- if(o.biz&&S.biz.find(b=>b.id===o.biz)?._priv&&['expenses','income'].includes(formCol)){if(formCol==='expenses')o.priv=true;else{formCol='pincome';o.priv=true}}
+ if(o.biz&&S.biz.find(b=>b.id===o.biz)?._priv&&['expenses','income','loans'].includes(formCol)){if(formCol!=='income')o.priv=true;else{formCol='pincome';o.priv=true}}
+ if(formCol==='loans'){if(o.biz){if(o.by&&!formItem?.turns)o.turns=[{from:'',by:o.by,...(o.by==='ext'?{name:o.byName||''}:{})}];o.v0=formItem?.v0||String(o.asOf||ymd(new Date())).slice(0,7)}delete o.by;delete o.byName}
  const priv=!!o.priv;delete o.priv;if(priv&&!PKEY){toast('Erst den privaten Bereich öffnen (Mehr → Haushalt).');return}
  if(priv){o.book=false;if(formCol==='expenses'){o.paidBy=me;o.split=me;delete o.shares}}
  const base=formItem?{...formItem}:{by:me,ts:Date.now()},id=formItem?.id||uid(),col=formCol,after=afterSave,target=priv?'priv:'+col:col,old=formItem?colOf(col,formItem):null;
@@ -1199,7 +1300,7 @@ async function saveForm(){
 async function bizToPriv(bid){for(const[id,v]of Object.entries(DATA.bizparts||{}))if(!v._del&&v.biz===bid){await put('priv:bizparts',id,v);await del('bizparts',id)}
  const mv=(from,to)=>{const L=Object.entries(DATA[from]||{}).filter(([,v])=>!v._del&&v.biz===bid);if(!L.length)return 0;const t=Date.now();
   DATA[to]={...(DATA[to]||{})};DATA[from]={...DATA[from]};for(const[id,v]of L){const n={...v,_u:t,_by:me};if(to==='priv:expenses'){n.paidBy=me;n.split=me;delete n.shares;delete n.kw}DATA[to][id]=n;DATA[from][id]={_del:1,_u:t}}return L.length};
- const n=mv('expenses','priv:expenses')+mv('income','priv:pincome');if(!n)return;rebuild();for(const c of ['expenses','priv:expenses','income','priv:pincome'])await save(c);toast(n+' Buchungen sind jetzt privat');render()}
+ const n=mv('expenses','priv:expenses')+mv('income','priv:pincome')+mv('loans','priv:loans');if(!n)return;rebuild();for(const c of ['expenses','priv:expenses','income','priv:pincome','loans','priv:loans'])await save(c);toast(n+' Buchungen sind jetzt privat');render()}
 
 
 /* ================= Listen: Checklisten & Einkaufslisten für später ================= */
@@ -1332,7 +1433,7 @@ function facts(col,it){const F=[];const add=(k,v)=>v!==''&&v!=null&&v!==false&&F
  if(col==='chores'){add('Zuständig',nm(chWho(it))+(it.who==='wechsel'?' (abwechselnd)':''));add('Fällig',it.closed?'erledigt':fd(it.due));add('Wiederholung',EVERY[it.every]||'einmalig');if(it.last)add('Zuletzt',fd(it.last)+' von '+nm(it.lastBy));add('Erledigt',Object.entries(it.doneN||{}).map(([k,v])=>nm(k)+' '+v+'×').join(', '))}
  if(col==='goals'){if(it.kind==='geld'){add('Gespart',money(it.saved)+' von '+money(it.target));const c=it.contrib||{},tot=Object.values(c).reduce((s,v)=>s+num(v),0);add('Beiträge',adults().map(a=>a.name+' '+money(c[a.id]||0)).join(', '));if(tot>0){const w=weights(),lag=adults().map(a=>[a,tot*w[a.id]-num(c[a.id])]).filter(([,d])=>d>=1).sort((x,y)=>y[1]-x[1])[0];add('Nach Schlüssel',lag?lag[0].name+' dürfte '+money(lag[1])+' nachlegen':'ausgeglichen')}}else add('Fortschritt',(num(it.pct)||0)+' %');add('Bis',fd(it.deadline))}
  if(col==='contracts'){const n=cNext(it);add('Anbieter',it.provider);add('Kosten',money(it.cost)+' '+(IV[it.interval]||''));add('Pro Monat',money(monthly(it)));add('Abgebucht von',nm(it.payer));if(it.payer!=='jeder')add('Betrifft',Object.entries(shareMap(it)).map(([k,v])=>nm(k)+' '+Math.round(v*100)+' %').join(', '));add('Abrechnung',it.book?'wird automatisch gebucht':'nicht automatisch');add('Geschäft',bz(it.biz));add('Nummer',it.number);if(n){add('Laufzeit bis',fdl(n.end));add('Kündigen bis',fdl(n.notice))}}
- if(col==='loans'){const st=loanState(it);add('Bei',it.lender);add('Restschuld heute (geschätzt)',money(st.rest));add('Rate',money(it.rate)+' '+(IV[it.interval]||'monatlich'));if(st.end)add('Abbezahlt ca.',st.end.toLocaleDateString('de-DE',{month:'long',year:'numeric'}));if(num(it.interest))add('Zins',String(it.interest).replace('.',',')+' %');if(!it._priv){add('Abgebucht von',nm(it.payer));add('Abrechnung',it.book?'Raten werden gebucht':'nicht automatisch')}else add('Sichtbar','nur für dich')}
+ if(col==='loans'){if(it.biz)add('Firma',S.biz.find(b=>b.id===it.biz)?.title);const st=loanState(it);add('Bei',it.lender);add('Restschuld heute (geschätzt)',money(st.rest));add('Rate',money(it.rate)+' '+(IV[it.interval]||'monatlich'));if(st.end)add('Abbezahlt ca.',st.end.toLocaleDateString('de-DE',{month:'long',year:'numeric'}));if(num(it.interest)){add('Zinssatz',String(it.interest).replace('.',',')+' %');if(!it.biz)add('Zinsen nächste Rate',money(planInt(it,mAdd(curMonth(),1))))}if(!it._priv){add('Abgebucht von',nm(it.payer));add('Abrechnung',it.book?'Raten werden gebucht':'nicht automatisch')}else add('Sichtbar','nur für dich')}
  if(col==='vorsorge'){add('Art',VART[it.art]?.[0]||it.art);add('Für',it._priv?'nur dich (privat)':nm(it.who));if(num(it.beitrag))add('Beitrag',money(it.beitrag)+' / Monat');if(num(it.wert))add('Wert',money(it.wert));if(num(it.rente))add('Erwartete Rente',money(it.rente)+' / Monat');if(num(it.summe))add('Leistung',money(it.summe));add('Stand',fd(it.asOf));add('Läuft bis',fd(it.until));add('Notiz',it.note)}
  if(col==='accounts'){add('Bank',it.bank);add('Art',it.kind);add('Kontostand',money(it.balance));add('Stand',fd(it.asOf));if(!it._priv)add('Gehört',nm(it.owner||'alle'));else add('Sichtbar','nur für dich');if((it.hist||[]).length)add('Verlauf',it.hist.slice(-6).map(h=>fd(h.d)+': '+money(h.b)).join(' · '))}
  if(col==='vehicles'){add('Kennzeichen',it.plate);add('Kilometer',it.km);add('Fährt',nm(it.owner||'alle'));add('TÜV',fd(it.tuev));add('Inspektion',fd(it.service));add('Reifenwechsel',fd(it.tires));add('Versicherung',it.ins);add('Kosten gesamt',money(S.expenses.filter(e=>e.veh===it.id).reduce((s,e)=>s+num(e.amount),0)))}
@@ -1360,7 +1461,7 @@ function openDetail(col,id){
  const inp=(id2,ph,btn,lab)=>`<span style="display:flex;gap:8px;width:100%"><input id="${id2}" inputmode="decimal" placeholder="${ph}" class="inl" style="flex:1"><button class="btn" ${btn}>${lab}</button></span>`;
  const extra=col==='chores'&&!it.closed?`<button class="btn" data-done="${esc(id)}">✓ Erledigt</button>`:col==='goals'&&it.kind==='geld'&&!it.done?inp('payin','Betrag in €','data-payin','Einzahlen'):col==='accounts'?inp('balin','Neuer Kontostand in €','data-balin','Aktualisieren'):col==='loans'?inp('restin','Aktuelle Restschuld in €','data-restin','Aktualisieren'):'';
  openSheet(`<h2>${it._priv?'🔒 ':''}${esc(title)}<button class="x" data-close aria-label="Schließen">×</button></h2>${facts(col,it)}
- ${col==='budgets'?potPays(it):''}${it.note?`<p style="white-space:pre-wrap">${esc(it.note)}</p>`:''}${(it.photos||[]).length?`<div class="ph">${phHTML(it.photos)}</div>`:''}
+ ${col==='budgets'?potPays(it):''}${col==='loans'&&it.biz?lnMonths(it)+zinsBox(it):''}${it.note?`<p style="white-space:pre-wrap">${esc(it.note)}</p>`:''}${(it.photos||[]).length?`<div class="ph">${phHTML(it.photos)}</div>`:''}
  ${it.work?'<p class="mute">Kommt automatisch aus dem Arbeitskalender und lässt sich hier nicht ändern.</p>':`<div class="acts">${extra}${col==='expenses'?bpBtn(it):''}${col==='goals'&&!it.done?'<button class="btn ghost" data-goaldone>Als erreicht markieren</button>':''}${col==='pets'?`<a class="btn ghost" href="#tiere" data-pt="${esc(id)}">Steckbrief</a>`:''}${!it._priv&&REFC[col]?`<button class="btn ghost" data-mention="${esc(col)}:${esc(id)}">💬 Im Chat</button>`:''}<button class="btn ghost" data-edit>Bearbeiten</button><button class="btn del" data-del>Löschen</button></div>`}
  <div id="delc"></div>
  ${!NOCM.includes(col)&&!it.work&&!it._priv?`<h3 style="margin-top:20px">Kommentare</h3><div id="cms">${cmHTML(id)}</div>
@@ -1574,14 +1675,14 @@ async function leaveGo(){const p=memberById(LV.id);if(!p)return;const T=ymd(new 
  if(freezeKeys())ch.add('expenses');
  const hh={...S.hh,members:members().map(m=>m.id===p.id?{...m,left:T,share:0,care:false}:m)};DATA.meta.household={...hh,_u:Date.now(),_by:me};ch.add('meta');
  rebuild();for(const c of ch)await save(c);
- if($('#lv_pkg')?.checked){toast('Paket wird erstellt …');const files={};for(const x of[...go.docs,...go.pets])for(const ph of x.items?petPh(x):x.photos||[]){try{const sha=FILES[fpath(ph.id)];if(!sha)continue;const pl=await dec(await blob(sha,true),(ph.k?'pfiles/':'files/')+ph.id,ph.k?PKEY:KEY);files[ph.id]={type:ph.type||'image/jpeg',t:ph.t,b64:b64(pl)}}catch{}}
+ if($('#lv_pkg')?.checked){toast('Paket wird erstellt …');const files={};for(const x of[...go.docs,...go.pets])for(const ph of x.items||x.passPh?petPh(x):x.photos||[]){try{const sha=FILES[fpath(ph.id)];if(!sha)continue;const pl=await dec(await blob(sha,true),(ph.k?'pfiles/':'files/')+ph.id,ph.k?PKEY:KEY);files[ph.id]={type:ph.type||'image/jpeg',t:ph.t,b64:b64(pl)}}catch{}}
   await offerExport('zuhause-paket-'+ymd(new Date())+'.json',{type:'zuhause-paket',v:1,person:p.name,date:T,items:go,petLog:S.petLog.filter(l=>go.pets.some(t=>t.id===l.pet)),files},'Paket für '+p.name,p.name)}
  toast(p.name+' ist ausgetragen. Jetzt Zugang beenden (Schritt 6).');LV.done=true;render()}
 async function importPaket(d){let n=0;const map={},ch=new Set();
  const reup=async ph=>{const f=d.files?.[ph.id];if(!f)return null;const id=uid(),bytes=await enc(unb64(f.b64),'files/'+id);try{const r=await putFile(fpath(id),bytes,'');FILES[fpath(id)]=r.content.sha}catch{await idb.set('up:'+id,{path:fpath(id),bytes});const q=(await idb.get('upq'))||[];q.push(id);await idb.set('upq',q)}return{id,t:f.t,type:f.type}};
  for(const c of['pets','contracts','loans','recurring','accounts','vehicles','docs']){for(const x of d.items?.[c]||[]){const id=uid();map[x.id]=id;const v={...x};delete v.id;delete v.left;delete v._priv;v.paused=false;
   if(['payer','paidBy','owner'].some(k=>v[k]&&!memberById(v[k])))for(const k of['payer','paidBy','owner'])if(v[k]&&!memberById(v[k]))v[k]=me;if(c==='docs'&&map[x.owner])v.owner=map[x.owner];if(c==='pets')v.care=true;
-  v.photos=(await Promise.all((x.photos||[]).map(reup))).filter(Boolean);if(c==='pets'&&x.items)v.items=await Promise.all(x.items.map(async i=>({...i,photos:(await Promise.all((i.photos||[]).map(reup))).filter(Boolean)})));n+=bulk(c,[[id,v]]);ch.add(c)}}
+  v.photos=(await Promise.all((x.photos||[]).map(reup))).filter(Boolean);if(c==='pets'&&x.passPh)v.passPh=(await Promise.all(x.passPh.map(async ph=>{const r=await reup(ph);return r&&ph.cap?{...r,cap:ph.cap}:r}))).filter(Boolean);if(c==='pets'&&x.items)v.items=await Promise.all(x.items.map(async i=>({...i,photos:(await Promise.all((i.photos||[]).map(reup))).filter(Boolean)})));n+=bulk(c,[[id,v]]);ch.add(c)}}
  for(const l of d.petLog||[]){if(!map[l.pet])continue;const v={...l,pet:map[l.pet],by:me};delete v.id;bulk('petLog',[[uid(),v]]);ch.add('petLog')}
  rebuild();for(const c of ch)await save(c);toast(n+' Einträge aus dem Paket übernommen');location.hash='mehr'}
 /* ================= Chat mit @-Erwähnungen ================= */
@@ -2024,7 +2125,7 @@ function ics(){
  for(const c of S.contracts){const n=cNext(c);if(n)day('k-'+c.id,'Letzter Kündigungstag: '+c.title,ymd(n.notice),c.provider||'',60*24*14)}
  for(const x of S.docs)day('doc-'+x.id,'Läuft ab: '+x.title,x.expires,x.kind||'',60*24*(+x.remind||30));
  for(const v of S.vehicles)for(const[k,l]of[['tuev','TÜV'],['service','Inspektion'],['tires','Reifenwechsel']])day('veh-'+v.id+k,l+': '+v.title,v[k],v.plate||'',60*24*14);
- for(const p of S.pets)for(const[k,l]of[['vacc','Impfung'],['worm','Wurmkur / Zeckenschutz']])day('pet-'+p.id+k,l+' '+p.name,p[k],'',60*24*7);
+ for(const p of S.pets)for(const[k,l]of[['vacc','Impfung'],['worm','Wurmkur / Zeckenschutz'],['passRab','Tollwutimpfung läuft ab:']])day('pet-'+p.id+k,l+' '+p.name,p[k],'',60*24*7);
  for(const a of S.assets)day('as-'+a.id,'Garantie endet: '+a.title,a.warranty,'',60*24*14);
  for(const g of gaps(t,60))ev('gap-'+g.s,[...g.who].map(nm).join(', ')+' – Betreuung klären',new Date(g.s),new Date(g.e),false,'',60*24*3);
  L.push('END:VCALENDAR');download('zuhause-kalender.ics',L.join('\r\n'),'text/calendar')}
@@ -2095,6 +2196,18 @@ document.addEventListener('click',async e=>{
   closeSheet();setTimeout(()=>openForm('expenses',null,pre),120);return}
  if('copyamt' in d){try{await navigator.clipboard.writeText(d.copyamt);toast(d.copyamt+' € kopiert – jetzt in Wero oder der Banking-App einfügen')}catch{toast(d.copyamt+' €')}return}
  if('ortmap' in d)return;
+ if('rep' in d){const[id,y]=d.rep.split(':');openRep(id,y);return}
+ if('repy' in d){openRep(REP.id,d.repy);return}
+ if('repprint' in d){repPrint();return}
+ if('repcsv' in d){repCsv();return}
+ if('zy' in d){ZY=d.zy;openDetail('loans',detail.id);return}
+ if('zins' in d){const[id,y]=d.zins.split(':'),l=S.loans.find(x=>x.id===id);if(!l)return;const v=numIn($('#zin').value),z={...(l.zins||{})};if(v===''||v==null)delete z[y];else z[y]=Math.max(0,num(v));const w=put(colOf('loans',l),id,{...l,zins:z});toast('Gespeichert');openDetail('loans',id);await w;return}
+ if('lnm' in d){const[id,m]=d.lnm.split(':');openLnm(id,m);return}
+ if('lnsave' in d){await lnSave();return}
+ if('lnpay' in d){t.disabled=true;await lnPay();return}
+ if('advback' in d){openBack(d.advback);return}
+ if('backsave' in d){await backSave(d.backsave);return}
+ if('gobiz' in d){sub.biz=d.gobiz;sub.month=sub.pm||curMonth();if(mod('biz'))location.hash='geschaefte';return}
  if('topush' in d){location.hash='haushalt';setTimeout(()=>$('#pushc')?.scrollIntoView({block:'center'}),150);return}
  if('inv' in d){invStart();return}
  if('invp' in d){inv1(d.invp);return}
@@ -2145,10 +2258,10 @@ document.addEventListener('click',async e=>{
  if('listuse' in d){const L=S.lists.find(l=>l.id===d.listuse);if(!L)return;await put(colOf('lists',L),L.id,{...L,tpl:false});sub.list=L.id;render();setTimeout(()=>openForm('lists',S.lists.find(l=>l.id===L.id)),200);return}
  if('listmove' in d){const L=S.lists.find(l=>l.id===d.listmove);if(!L)return;const it=listOpen(L);DATA.shopping={...(DATA.shopping||{})};for(const x of it)DATA.shopping[x.id]={...DATA.shopping[x.id],list:'',_u:Date.now(),_by:me};rebuild();save('shopping');sub.slist='';listChanged(L.id);toast(it.length+' Sachen in der Einkaufsliste');render();return}
  if('bizon' in d){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),biz:true}});toast('Geschäfte eingeschaltet');render();return}
- if('bizcsv' in d){const b=S.biz.find(x=>x.id===d.bizcsv);if(!b)return;const y=(sub.month||curMonth()).slice(0,4),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',L=[['Datum','Art','Beschreibung','Kategorie','Betrag','Notiz']];
-  for(const e of [...S.expenses,...BPARTS].filter(e=>e.biz===b.id&&!e.settle&&String(e.date).startsWith(y)))L.push([e.date,'Ausgabe',e.title,bizCat(e),(-num(e.amount)).toFixed(2).replace('.',','),[e.part?bpPct(e.part.p)+' von '+(e.part.sh?'eigenem Anteil '+money(e.part.mine)+' an ':'')+money(e.part.of)+', privat bezahlt':'',e.note||''].filter(Boolean).join(' · ')]);
-  for(const i of [...S.income,...S.pincome].filter(i=>i.biz===b.id&&String(i.date).startsWith(y)))L.push([i.date,'Einnahme',i.title,'',num(i.amount).toFixed(2).replace('.',','),i.note||'']);
-  const hd=L.shift();L.sort((a,c)=>String(a[0]).localeCompare(String(c[0])));L.unshift(hd);download('geschaeft-'+y+'.csv','\ufeff'+L.map(r=>r.map(q).join(';')).join('\n'),'text/csv');return}
+ if('bizcsv' in d){const b=S.biz.find(x=>x.id===d.bizcsv);if(!b)return;const y=REP?.y||(sub.month||curMonth()).slice(0,4),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',L=[['Datum','Art','Beschreibung','Kategorie','Betrag','davon Zinsen','davon Tilgung','Notiz']],c2=v=>num(v).toFixed(2).replace('.',','),av=new Set(advList().map(x=>x.id));
+  for(const e of [...S.expenses,...BPARTS].filter(e=>e.biz===b.id&&!e.settle&&String(e.date).startsWith(y)))L.push([e.date,e._ln?'Kreditrate':'Ausgabe',e.title,e._ln?'Kreditrate':bizCat(e),c2(-num(e.amount)),e._ln?c2(-e._ln.int):'',e._ln?c2(e._ln.int-num(e.amount)):'',[e.part?bpPct(e.part.p)+' von '+(e.part.sh?'eigenem Anteil '+money(e.part.mine)+' an ':'')+money(e.part.of)+', privat bezahlt':'',e.virt?'gezahlt von '+e.byName:'',!e.part&&!e.virt&&av.has(e.id)?'privat bezahlt':'',e.note||''].filter(Boolean).join(' · ')]);
+  for(const i of [...S.income,...S.pincome].filter(i=>i.biz===b.id&&!i.back&&String(i.date).startsWith(y)))L.push([i.date,'Einnahme',i.title,'',c2(i.amount),'','',i.note||'']);
+  const hd=L.shift();L.sort((a,c)=>String(a[0]).localeCompare(String(c[0])));L.unshift(hd);download(repName(b)+'-buchungen-'+y+'.csv','\ufeff'+L.map(r=>r.map(q).join(';')).join('\n'),'text/csv');return}
  if('batch' in d){openBatch(d.batch);return}
  if('bundo' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Wirklich alle löschen?';return}const b=batches().find(x=>x.k===d.bundo);closeSheet();if(!b)return;const ch=new Set();for(const x of b.items){DATA[x.c]={...(DATA[x.c]||{}),[x.e.id]:{_del:1,_u:Date.now()}};ch.add(x.c)}rebuild();for(const c of ch)await save(c);toast(b.items.length+' Einträge entfernt');return}
  if('dupdel' in d){const[c,id]=d.dupdel.split('|');toast('Gelöscht');await del(c,id);return}
@@ -2174,7 +2287,7 @@ document.addEventListener('click',async e=>{
  if('past' in d){sub.past=!sub.past;render();return}
  if('settle' in d){const[from,to,amt]=d.settle.split(':');openSheet(`<h2>Ausgleich eintragen<button class="x" data-close aria-label="Schließen">×</button></h2><p>${esc(nm(from))} hat ${esc(nm(to))} <b>${money(+amt)}</b> überwiesen oder bar gegeben?</p><div class="acts"><button class="btn" data-settleok="${esc(d.settle)}">Ja, eintragen</button><button class="btn ghost" data-close>Abbrechen</button></div>`);return}
  if('settleok' in d){const[from,to,amt]=d.settleok.split(':');closeSheet();toast('Ausgleich eingetragen');await put('expenses',uid(),{title:'Ausgleich',settle:true,amount:+amt,paidBy:from,split:to,date:ymd(new Date()),by:me,ts:Date.now(),photos:[]});return}
- if('reimb' in d){const x=S.expenses.find(z=>z.id===d.reimb);if(x){toast('Als erstattet markiert');await put('expenses',x.id,{...x,reimbDone:true})}return}
+ if('reimb' in d){const x=S.expenses.find(z=>z.id===d.reimb);if(x){toast('Als erstattet markiert');await put(colOf('expenses',x),x.id,{...x,reimbDone:true})}return}
  if('day' in d){openForm('events',null,{d1:d.day,d2:d.day});return}
  if('go' in d){location.hash=d.go;return}
  if('whoami' in d){me=null;CFG.me=null;await saveCfg();render();return}
@@ -2232,6 +2345,8 @@ document.addEventListener('click',async e=>{
  if('plq' in d){const[pid,ty]=d.plq.split(':');if(ty==='gassi'||ty==='futter'){const q='qclose' in d;if(q){sub.pet=pid;sub.pt='t';if(view==='tiere'){closeSheet();render()}else location.hash='tiere'}if(q)setTimeout(()=>plQuick({pet:pid,type:ty}),80);else await plQuick({pet:pid,type:ty})}else openForm('petLog',null,{pet:pid,type:ty});return}
  if('pldel' in d){await plDel(d.pldel);return}
  if('plyes' in d){const v=PLV;closeSheet();if(v)await plAdd(v);return}
+ if('passup' in d){const p=petCur(),L=[...(p?.passPh||[])],i=L.findIndex(x=>x.id===d.passup);if(i>0){[L[i-1],L[i]]=[L[i],L[i-1]];await put('pets',p.id,{...p,passPh:L})}return}
+ if('passdel' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Wirklich löschen?';return}const p=petCur();if(!p)return;const w=put('pets',p.id,{...p,passPh:(p.passPh||[]).filter(x=>x.id!==d.passdel)});rmFile(d.passdel);toast('Seite gelöscht');await w;return}
  if('pitass' in d){pitAssign();return}
  if('pass' in d){const k=d.pass;PAS.sel.has(k)?PAS.sel.delete(k):PAS.sel.add(k);t.classList.toggle('on',PAS.sel.has(k));return}
  if('passave' in d){await pasSave();return}
@@ -2277,6 +2392,8 @@ document.addEventListener('change',async e=>{
    await put(c,id,n);await learnKey(mKey(e.title||e.note),to,!!e._priv);toast('Verschoben nach „'+(S.budgets.find(b=>b.id===to)?.name||'')+'“')}
   else{if(el.value==='+new'){closeSheet();setTimeout(()=>openForm('accounts',null,{title:'PayPal',kind:'PayPal / Online-Konto',priv:!!e._priv}),120);return}n.acc=el.value;await put(c,id,n);toast('Konto geändert')}
   const keep=detail.id;openDetail('budgets',keep);return}
+ if(el.matches('[data-passfile]')){const F=[...(el.files||[])],r=el.dataset.passfile;el.value='';if(F.length)await passFiles(F,r);return}
+ if(el.matches('[data-passcap]')){const p=petCur(),v=el.value.trim();if(p)await put('pets',p.id,{...p,passPh:(p.passPh||[]).map(x=>x.id===el.dataset.passcap?{...x,cap:v}:x)});return}
  if(el.matches('[data-up]')){const f=el.files?.[0];el.value='';if(!f)return;const p=await upload(f,formSpec?formPriv:false);if(!p)return;
   if(formSpec){formPhotos.push(p);const box=$('#fph');if(box)box.innerHTML=phHTML(formPhotos,true)}else if(view==='tiere'){const pt=S.pets.find(x=>x.id===(sub.pet||S.pets[0]?.id));if(pt)await put('pets',pt.id,{...pt,photos:[...(pt.photos||[]),p]})}return}
  if(el.matches('[data-impfile]')){const f=el.files?.[0];el.value='';if(f)impStart(f);return}
@@ -2300,6 +2417,7 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-pushpref]')){const P=S.hh.push||{},pr={...(P.prefs||{})};pr[me]={...(pr[me]||{}),[el.dataset.pushpref]:el.checked};await put('meta','household',{...S.hh,push:{...P,prefs:pr}});return}
  if(el.matches('[data-nfready]')){localStorage.setItem('nfready',el.checked?'1':'0');nfSig='';if(el.checked)nfSync();else nfPut({plan:null});toast(el.checked?'Bereit für den Notfallmodus':'Angaben aus dem Notfallmodus gelöscht');return}
  if(el.matches('[data-np]')){const n={...(H().nplan||{})},k=el.dataset.np,v=el.value.trim();if(k.startsWith('tel:'))n.tel={...(n.tel||{}),[k.slice(4)]:v};else n[k]=v;await put('meta','household',{...S.hh,nplan:n});nfSync();toast('Gespeichert');return}
+ if(el.id==='ln_by'){$('#ln_nw').style.display=el.value==='ext'?'':'none';const p=$('#ln_pay');if(p)p.style.display=el.value==='me'?'':'none';return}
  if(el.id==='pas_i'){$('#pas_n').style.display=el.value?'none':'';return}
  if(el.matches('[data-offl]')){lsS('offl',el.checked?'1':'0');return}
  if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}
@@ -2317,7 +2435,7 @@ async function startApp(){
  try{const ex=await idb.get('lastSync');if(ex)lastSync=ex}catch{}
  try{chatRead=(await idb.get('chatRead:'+me))||0}catch{}
  if(DATA.meta)loaded=true;rebuild();route();
- await sync();startPolling()}
+ await sync();startPolling();reimbFix()}
 let hiddenAt=0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(VAULT&&VAULT.mode!=='plain'&&KEY&&hiddenAt&&Date.now()-hiddenAt>10*60e3)location.reload()});
 (async()=>{
