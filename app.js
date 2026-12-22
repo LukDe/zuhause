@@ -219,15 +219,16 @@ function closeSheet(){scStop();scAsk='';invEnd();$('#sheet').classList.add('hide
 
 /* ================= Haushalt: Mitglieder, Module, Anteile ================= */
 let view='start',sub={geld:'aus',pfl:'p',month:null,past:false,pet:null,pt:'t',week:0,biz:null},pending=false,detail=null,formPhotos=[],formSpec=null,formCol=null,formItem=null,formPriv=false,formHid={},afterSave=null,cmPhotos=[],newMode=false;
-const DEFMOD={shopping:true,meals:true,docs:true,pets:true,loans:false,accounts:false,vehicles:false,biz:false,assets:false,vorsorge:true,health:true};
-const MODN={shopping:'Einkaufsliste',meals:'Essensplan',docs:'Dokumente',pets:'Haustiere',loans:'Kredite & Abzahlungen',accounts:'Konten',vehicles:'Fahrzeuge',biz:'Geschäfte & Firmen',assets:'Gemeinsame Anschaffungen',vorsorge:'Vorsorge (Alter, Notfall, Krankheit)',health:'Gesundheit'};
+const DEFMOD={shopping:true,meals:true,docs:true,pets:true,loans:false,accounts:false,vehicles:false,biz:false,assets:false,vorsorge:true,health:true,hobby:true};
+const MODN={shopping:'Einkaufsliste',meals:'Essensplan',docs:'Dokumente',pets:'Haustiere',loans:'Kredite & Abzahlungen',accounts:'Konten',vehicles:'Fahrzeuge',biz:'Geschäfte & Firmen',assets:'Gemeinsame Anschaffungen',vorsorge:'Vorsorge (Alter, Notfall, Krankheit)',health:'Gesundheit',hobby:'Hobbys (Wind, Schnee, draußen)'};
 const H=()=>S.hh||{members:[],mods:{}};
 const members=()=>H().members||[];
 const adults=()=>members().filter(m=>m.kind!=='child'&&!m.left);
 const kids=()=>members().filter(m=>m.kind==='child'&&!m.left);
 const memberById=id=>members().find(m=>m.id===id);
 const petById=id=>S.pets.find(p=>p.id===id);
-const mod=k=>{const m=H().mods||{};return m[k]??DEFMOD[k]};
+const hmod=k=>(H().mods||{})[k]??DEFMOD[k];
+const mod=k=>{const p=(DATA.meta||{})['me:'+me];return (p&&!p._del&&p.mods?.[k])??hmod(k)};
 const PCOL=['#2f9c8e','#e09a2c','#6c8fd6','#b5639b','#7a9a3a','#c27c4e','#4e8fa8','#a8794e'];
 const colorOf=id=>{const i=members().findIndex(m=>m.id===id);return i<0?'var(--mute)':PCOL[i%PCOL.length]};
 const nm=id=>id==='konto'?'Gemeinsame Kasse':id==='extern'?'Sonstige':id==='alle'?'Alle':id==='wechsel'?'Abwechselnd':id==='jeder'?'Jeder selbst':id==='sitter'?'Betreuung':memberById(id)?.name||petById(id)?.name||'';
@@ -493,7 +494,7 @@ const wxBtns=()=>`<div class="acts">${ortHome()?'<button class="btn sm" data-wxo
 const extCard=()=>{const L=wxLoc(),o=lsG('offl')==='1';return card('Dienste von außen',`<p class="mute">Gilt nur für dieses Handy. Eingeschaltet sieht der jeweilige Dienst deine IP-Adresse. Namen, Listen und Geld gehen nie dorthin.</p>
  <div class="row"><div class="t"><b>🌤️ Wetter und Warnungen</b><span>${L?`An. Abgefragter Ort: etwa ${num(L.la).toLocaleString('de-DE')} / ${num(L.lo).toLocaleString('de-DE')}${wxD()?.n?' ('+esc(wxD().n)+')':''}`:'Aus. Bright Sky, Daten vom Deutschen Wetterdienst.'}</span></div>${L?'<button class="btn ghost sm" data-wxoff="no">Ausschalten</button>':''}</div>${wxBtns()}
  <p class="mute wxs">Der Ort wird auf etwa 10 km gerundet. Warnungen erscheinen nur beim Öffnen der App. Alarm bekommst du über NINA.</p>
- <label class="chk" style="margin-top:10px"><input type="checkbox" data-offl${o?' checked':''}> Produktnamen beim Barcode-Scan nachschlagen (Open Food Facts)</label><p class="mute wxs">Dorthin geht nur die Nummer auf der Packung. Ohne Haken fragt die App dich nach dem Namen und merkt ihn sich.</p>`)};
+ <label class="chk" style="margin-top:10px"><input type="checkbox" data-offl${o?' checked':''}> Produktnamen beim Barcode-Scan nachschlagen (Open Food Facts)</label><p class="mute wxs">Dorthin geht nur die Nummer auf der Packung. Ohne Haken fragt die App dich nach dem Namen und merkt ihn sich.</p>${mod('hobby')?`<label class="chk" style="margin-top:10px"><input type="checkbox" data-hobx${hobOk()?' checked':''}> Hobby-Vorhersage und Skigebiete (Open-Meteo, LiftRadar)</label><p class="mute wxs">Open-Meteo bekommt die Orte, die du auswählst, auf etwa 1 km gerundet.</p>`:''}`)};
 
 /* ---- Barcode-Scanner für die Einkaufsliste ---- */
 let ZXp=null,scCam=null,scList='',scN=[],scBusy=false,scLast={},scAsk='';
@@ -536,17 +537,18 @@ V.start=()=>{
  const t=ymd(new Date()),due=openChores().filter(c=>c.due&&c.due<=t);
  const now=Date.now(),evs=S.events.filter(e=>evEnd(e).getTime()>now).sort((x,y)=>evStart(x)-evStart(y)).slice(0,4);
  const fr=deadlines(),goals=S.goals.filter(g=>!g.done).slice(0,4),shop=S.shopping.filter(s=>!s.done&&inMain(s)),ms=S.meals.filter(x=>x.date===t);
- return careCard(14,true)
- +wxCard()
- +card('Fällig heute',due.length?due.map(choreRow).join(''):empty('Nichts fällig. Schön.'),' <a class="mute" href="#pflichten">alle</a>')
- +(()=>{const u=unread();if(!u.length)return '';const at=u.filter(mentionsMe);return card(`Neu im Chat (${u.length})`,u.slice(-3).map(x=>`<div class="row" data-go="chat">${dot(x.by)}<div class="t"><b>${esc(nm(x.by))}${mentionsMe(x)?' · hat dich erwähnt':''}</b><span>${msgHTML((x.text||'📷').slice(0,140))}</span></div></div>`).join(''),' <a class="mute" href="#chat">öffnen</a>')})()
- +card('Nächste Termine',evs.length?evs.map(evRow).join(''):empty('Keine Termine eingetragen.'),' <a class="mute" href="#kalender">Kalender</a>')
- +(fr.length?card('Fristen',fr.slice(0,8).map(f=>row(f.col,f.it,f.t,f.d<0?'überfällig':'in '+f.d+' Tagen',pill(f.d),null)).join('')):'')
- +(mod('meals')&&ms.length?card("Heute gibt's",ms.map(x=>row('meals',x,x.title,esc(SLOT[x.slot]||'')+(x.cook?' · kocht: '+esc(nm(x.cook)):''),'',x.cook)).join(''),' <a class="mute" href="#essen">Essensplan</a>'):'')
- +listsStart()
- +(mod('shopping')?card('Einkaufsliste',`<p class="mute" style="margin:0">${shop.length?shop.length+' Sachen offen: '+esc(shop.slice(0,6).map(s=>s.title).join(', ')):'Leer.'}</p>`,' <a class="mute" href="#geld" data-gsl="ein">öffnen</a>'):'')
+ return (stOn('care')?careCard(14,true):'')
+ +(stOn('wx')?wxCard():'')
+ +(stOn('hobby')?hobStart():'')
+ +(!stOn('due')?'':card('Fällig heute',due.length?due.map(choreRow).join(''):empty('Nichts fällig. Schön.'),' <a class="mute" href="#pflichten">alle</a>'))
+ +(()=>{const u=unread();if(!u.length||!stOn('chat'))return '';const at=u.filter(mentionsMe);return card(`Neu im Chat (${u.length})`,u.slice(-3).map(x=>`<div class="row" data-go="chat">${dot(x.by)}<div class="t"><b>${esc(nm(x.by))}${mentionsMe(x)?' · hat dich erwähnt':''}</b><span>${msgHTML((x.text||'📷').slice(0,140))}</span></div></div>`).join(''),' <a class="mute" href="#chat">öffnen</a>')})()
+ +(stOn('ev')?card('Nächste Termine',evs.length?evs.map(evRow).join(''):empty('Keine Termine eingetragen.'),' <a class="mute" href="#kalender">Kalender</a>'):'')
+ +(fr.length&&stOn('fr')?card('Fristen',fr.slice(0,8).map(f=>row(f.col,f.it,f.t,f.d<0?'überfällig':'in '+f.d+' Tagen',pill(f.d),null)).join('')):'')
+ +(mod('meals')&&stOn('meals')&&ms.length?card("Heute gibt's",ms.map(x=>row('meals',x,x.title,esc(SLOT[x.slot]||'')+(x.cook?' · kocht: '+esc(nm(x.cook)):''),'',x.cook)).join(''),' <a class="mute" href="#essen">Essensplan</a>'):'')
+ +(stOn('lists')?listsStart():'')
+ +(mod('shopping')&&stOn('shop')?card('Einkaufsliste',`<p class="mute" style="margin:0">${shop.length?shop.length+' Sachen offen: '+esc(shop.slice(0,6).map(s=>s.title).join(', ')):'Leer.'}</p>`,' <a class="mute" href="#geld" data-gsl="ein">öffnen</a>'):'')
  +vsStartHint()
- +card('Gemeinsame Ziele',goals.length?'<div class="grid2">'+goals.map(goalTile).join('')+'</div>':empty('Noch kein Ziel. Unter Planen → Ziele anlegen.'),' <a class="mute" href="#pflichten" data-sub="z">alle</a>')};
+ +(!stOn('goals')?'':card('Gemeinsame Ziele',goals.length?'<div class="grid2">'+goals.map(goalTile).join('')+'</div>':empty('Noch kein Ziel. Unter Planen → Ziele anlegen.'),' <a class="mute" href="#pflichten" data-sub="z">alle</a>'))};
 
 V.geld=()=>{
  const m=sub.month||curMonth(),[y,mo]=m.split('-').map(Number),label=new Date(y,mo-1,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'});
@@ -624,10 +626,12 @@ V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="do
  +(mod('meals')?it('essen','Essensplan','Woche planen, Zutaten auf die Einkaufsliste'):'')
  +(mod('docs')?it('dokumente','Dokumente',`${S.docs.length} abgelegt`):'')
  +(mod('health')?it('gesundheit','Gesundheit','Schlaf, Erholung, Vorsorge-Termine nur für dich, Aktivitäten zusammen'):'')
+ +(mod('hobby')?it('hobbys','🏄 Hobbys','Gute Tage für Wind, Schnee und draußen, passend zu deinem Kalender'):'')
  +(mod('vorsorge')?it('vorsorge','Vorsorge','Alter, Notgroschen, Krankheit – dein privater Check'):'')
  +it('notfall','🆘 Notfall','Notfallmodus, Absprachen, Dokumente und Krisen-Check')
  +it('ernstfall','🗂 Für den Ernstfall geregelt','Vollmachten, Testament, Nachlass, Vertretung in der Firma')
  +it('import','Daten importieren','Kontoauszug, Splitwise, Goodbudget, Kalender')
+ +it('anpassen','🎛 Meine App einrichten','Bereiche, Startseite und dieses Handy, nur für dich')
  +it('haushalt','Haushalt & Einstellungen','Personen, Handy verbinden, Benachrichtigungen, Module, Sicherheit'))+(PUSHHERE===null?(pushHereState().then(()=>{if(view==='mehr')render()}),''):pushHint())};
 
 // ---- Vorsorge: Alter, Armut/Notfall, Krankheit & Risiken. Profil und Beträge privat, teilbar nur als Ampel ----
@@ -795,10 +799,10 @@ async function hText(t){const A=hAgg();let n=0;for(const l of String(t).split(/\
  if(!n){hSay('In der Zwischenablage liegen keine Werte aus dem Kurzbefehl.');return}const X=A.slx;delete A.slx;const c=await hStore(A);if(X){for(const d in X){const o=S.health.find(x=>x.id==='d:'+d)||{};await put('priv:health','d:'+d,{...o,d,sl:Math.round(X[d])})}}hSay((c||Object.keys(X||{}).length)+' Tage übernommen.')}
 function openHman(){const d=ymd(new Date()),x=S.health.find(y=>y.id==='d:'+d)||{};openSheet(`<h2>Von Hand eintragen<button class="x" data-close aria-label="Schließen">×</button></h2><div class="form"><label class="fld"><span>Tag</span><input id="hm_d" type="date" value="${d}"></label>${[['sl','Schlaf in Stunden',x.sl?String(Math.round(x.sl/6)/10).replace('.',','):''],['ex','Bewegung in Minuten',x.ex||''],['st','Schritte',x.st||''],['rhr','Ruhepuls',x.rhr||''],['hrv','HRV in ms',x.hrv||'']].map(([k,l,v])=>`<label class="fld half"><span>${l}</span><input id="hm_${k}" inputmode="decimal" value="${esc(v)}"></label>`).join('')}</div><div class="acts"><button class="btn" data-hman>Speichern</button></div>`)}
 const hImpCard=()=>`<details class="card"${HD().length?'':' open'}><summary><b>Werte holen</b></summary><p id="h_m" role="status" style="font-weight:600">${esc(HIMP)}</p>
- <p><b>1. Einmalig: alles aus der Health-App</b><br>Health → dein Profilbild → „Alle Gesundheitsdaten exportieren“ → in Dateien sichern. Dann hier auswählen. Enthält auch die Werte der Apple Watch. Die Datei bleibt auf dem Handy, übernommen werden nur Tageswerte.</p><div class="acts"><label class="btn sm">Export-Datei wählen<input type="file" accept=".zip,.xml,application/zip,text/xml" hidden data-hfile></label></div>
+ ${ISAND?`<p>Android gibt Gesundheitswerte nicht an Web-Apps weiter. Trag die wichtigsten Werte kurz von Hand ein, Schlaf und Ruhepuls reichen.</p>`:`<p><b>1. Einmalig: alles aus der Health-App</b><br>Health → dein Profilbild → „Alle Gesundheitsdaten exportieren“ → in Dateien sichern. Dann hier auswählen. Enthält auch die Werte der Apple Watch. Die Datei bleibt auf dem Handy, übernommen werden nur Tageswerte.</p><div class="acts"><label class="btn sm">Export-Datei wählen<input type="file" accept=".zip,.xml,application/zip,text/xml" hidden data-hfile></label></div>
  <p style="margin-top:16px"><b>2. Danach: automatisch von der Watch</b><br>Ein Kurzbefehl schickt neue Werte verschlüsselt hierher, ohne dass du etwas tippst.</p><div class="acts"><button class="btn sm" data-lvopen>${hDev()?'Verbindung ansehen':'Einrichten'}</button></div>
- <details><summary class="mute">Ohne Helfer-App: über die Zwischenablage</summary><p class="mute">Ein Kurzbefehl kann Zeilen wie <code>ruhepuls;2026-01-31;58</code>, <code>schritte;…</code>, <code>hrv;…</code> oder <code>schlaf;Start;Ende;Phase</code> kopieren.</p><div class="acts"><button class="btn ghost sm" data-hclip>Aus Zwischenablage einfügen</button></div></details>
- <p style="margin-top:16px"><b>3. Ohne Watch oder mit Android</b></p><div class="acts"><button class="btn ghost sm" data-hmanopen>Von Hand eintragen</button></div>
+ <details><summary class="mute">Ohne Helfer-App: über die Zwischenablage</summary><p class="mute">Ein Kurzbefehl kann Zeilen wie <code>ruhepuls;2026-01-31;58</code>, <code>schritte;…</code>, <code>hrv;…</code> oder <code>schlaf;Start;Ende;Phase</code> kopieren.</p><div class="acts"><button class="btn ghost sm" data-hclip>Aus Zwischenablage einfügen</button></div></details>`}
+ <p style="margin-top:16px"><b>${ISAND?'Eintragen':'3. Ohne Watch'}</b></p><div class="acts"><button class="btn ghost sm" data-hmanopen>Von Hand eintragen</button></div>
  <div class="form" style="margin-top:14px"><label class="fld half"><span>Schlafziel in Stunden</span><input inputmode="decimal" data-hset="sl" value="${esc(String(hSet().sl/60).replace('.',','))}"></label><label class="fld half"><span>Bewegung pro Woche (Min.)</span><input inputmode="numeric" data-hset="ex" value="${hSet().ex}"></label></div>
  <p class="mute wxs">Die WHO empfiehlt Erwachsenen 150 bis 300 Minuten moderate Bewegung pro Woche.</p>${HD().length?'<div class="acts"><button class="btn ghost sm" data-hwipe>Alle Gesundheitswerte löschen</button></div>':''}</details>`;
 const FEEL=['😫','😕','😐','🙂','😄'];
@@ -824,6 +828,98 @@ function healthUs(){const mo=monday(),t=ymd(new Date()),A0=[...S.acts].sort((a,b
  +(mine.length?card('Von deiner Watch',`<p class="mute" style="margin:0 0 6px">Nur du siehst das. Beim Teilen gehen nur Art, Tag und Dauer in den gemeinsamen Bereich.</p>`+mine.map(x=>`<div class="row"><div class="t"><b>${ACT[actK(x.t)][0]} ${esc(x.t)}</b><span>${esc(fd(x.d))} · ${x.min} Min.</span></div><button class="btn ghost sm" data-actshare="${x.s}">Waren zusammen</button></div>`).join('')):'')
  +card('Zuletzt',A0.length?A0.slice(0,15).map(a=>row('acts',a,(ACT[a.type]||['🏃'])[0]+' '+(a.title||(ACT[a.type]||['','Aktivität'])[1]),`${esc(fd(a.date))}${num(a.min)?' · '+num(a.min)+' Min.':''} · ${esc((a.who||[]).map(nm).join(' und '))}`,'',null)).join(''):empty('Spaziergang, Wandern, Tanzen … was euch guttut.'))}
 V.gesundheit=()=>`<div class="seg"><button data-hs="i" class="${sub.hs!=='z'?'on':''}">🔒 Ich</button><button data-hs="z" class="${sub.hs==='z'?'on':''}">Zusammen</button></div>`+(sub.hs==='z'?healthUs():healthMe());
+
+/* ================= Persönlich: jede Person richtet die App für sich ein ================= */
+const mePref=()=>{const x=(DATA.meta||{})['me:'+me];return x&&!x._del?x:{}};
+const meSave=o=>put('meta','me:'+me,{...mePref(),...o});
+const stOn=k=>mePref().st?.[k]!==false;
+const STC={care:'Betreuung und Gassi-Lücken',wx:'Wetter',hobby:'Gute Tage fürs Hobby',due:'Fällig heute',chat:'Neu im Chat',ev:'Nächste Termine',fr:'Fristen',meals:'Essen heute',lists:'Listen',shop:'Einkaufsliste',goals:'Gemeinsame Ziele'};
+const ISAND=/android/i.test(navigator.userAgent),ISIOS=/iphone|ipad/i.test(navigator.userAgent);
+V.anpassen=()=>{const p=mePref(),own=k=>p.mods&&p.mods[k]!=null&&p.mods[k]!==hmod(k);
+ return `<div class="note">Das gilt nur für dich, auf allen deinen Geräten. Die anderen im Haushalt sehen ihre eigene Auswahl.</div>`
+ +card('Meine Bereiche',`<p class="mute">Was du nicht brauchst, verschwindet nur bei dir. Die Daten bleiben erhalten.</p>${Object.keys(DEFMOD).map(k=>`<label class="chk"><input type="checkbox" data-mymod="${k}"${mod(k)?' checked':''}><span>${esc(MODN[k])}${own(k)?' <span class="mute">(eigene Wahl)</span>':''}</span></label>`).join('')}${Object.keys(DEFMOD).some(own)?'<div class="acts"><button class="btn ghost sm" data-myreset>Wieder wie im Haushalt</button></div>':''}`)
+ +card('Meine Startseite',Object.keys(STC).map(k=>`<label class="chk"><input type="checkbox" data-myst="${k}"${stOn(k)?' checked':''}> ${esc(STC[k])}</label>`).join(''))
+ +(mod('hobby')?card('Meine Hobbys',hobPick()+'<div class="acts"><a class="btn sm" href="#hobbys">Hobbys öffnen</a></div>'):'')
+ +card('📱 Dieses Handy',`<p style="margin-top:0">${ISIOS?'iPhone oder iPad erkannt.':ISAND?'Android erkannt.':'Browser oder Computer erkannt.'}</p>${mod('health')?`<p>${ISIOS?'<b>Gesundheitswerte</b> können automatisch von der Watch kommen.':ISAND?'<b>Gesundheitswerte:</b> Android gibt sie nicht an Web-Apps weiter. Du kannst sie von Hand eintragen.':'<b>Gesundheitswerte</b> kommen vom Handy.'}</p><div class="acts"><a class="btn ghost sm" href="#gesundheit">Gesundheit</a></div>`:''}<div class="acts"><a class="btn ghost sm" href="#haushalt">Benachrichtigungen und Haushalt</a></div>`)
+ +extCard()};
+
+/* ================= Hobbys: gute Tage für Wind, Schnee und draußen + freie Zeit im Kalender =================
+   Vorhersage: Open-Meteo (CC BY 4.0). Skigebiete: LiftRadar (CC BY 4.0). Beides erst nach dem Einschalten auf DIESEM Gerät.
+   Die Skigebiete kommen immer als ganze Liste, die Auswahl verlässt das Handy dabei nicht. */
+const HOB={wind:{i:'🏄',n:'Windsurfen',t:'wind',from:4,to:10,min:12,max:22,tmin:12},kite:{i:'🪁',n:'Kiten oder Wingfoilen',t:'wind',from:4,to:10,min:14,max:25,tmin:12},sup:{i:'🛶',n:'SUP oder Kajak',t:'wind',from:5,to:9,min:0,max:8,tmin:18},snow:{i:'🏂',n:'Snowboard oder Ski',t:'snow',from:12,to:4},out:{i:'🥾',n:'Wandern oder Radfahren',t:'dry',from:3,to:11,tmin:8}};
+const HLV={wind:[['Einsteiger',6,12],['Fortgeschritten',12,22],['Könner',17,30]],kite:[['Einsteiger',12,18],['Fortgeschritten',14,25],['Könner',18,32]]};
+const MON=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'],DIR8=['N','NO','O','SO','S','SW','W','NW'],dir8=g=>DIR8[Math.round(((+g||0)%360)/45)%8];
+const hobC=k=>({...HOB[k],spots:[],...(mePref().hob?.[k]||{}),k}),hobSet=(k,o)=>{const h=mePref().hob||{};return meSave({hob:{...h,[k]:{...(h[k]||{}),...o}}})};
+const hobMine=()=>Object.keys(HOB).map(hobC).filter(x=>x.on);
+const hobSeason=(c,m=new Date().getMonth()+1)=>c.from<=c.to?m>=c.from&&m<=c.to:m>=c.from||m<=c.to;
+const hobAct=()=>mod('hobby')?hobMine().filter(c=>hobSeason(c)&&c.spots.length):[];
+const hobOk=()=>lsG('hob')==='1';
+const hobKey=s=>s.la.toFixed(2)+','+s.lo.toFixed(2);
+let HF=null,HS=null,hobBusy=false,hobTry=0;
+const hobF=()=>{if(!HF)try{HF=JSON.parse(lsG('hobf')||'null')}catch{}return HF||{at:0,f:{}}};
+async function skiLoad(force){if(!HS)HS=await idb.get('ski').catch(()=>null);if(HS&&!force&&Date.now()-HS.at<2*36e5)return HS;
+ const r=await extGet('https://liftradar.eu/json/index.json',25000);if(!r.ok)throw 0;const j=await r.json();
+ const n=v=>typeof v==='number'&&isFinite(v)?v:null;
+ HS={at:Date.now(),L:(j.resorts||[]).filter(x=>x&&x.id&&isFinite(x.location?.lat)&&isFinite(x.location?.lon)).map(x=>({id:String(x.country)+'/'+x.id,n:String(x.name||x.id),r:String(x.region||''),al:(x.aliases||[]).join(' '),la:+x.location.lat,lo:+x.location.lon,st:x.status,ck:x.checked_at||'',sm:n(x.snow?.mountain_cm),sv:n(x.snow?.valley_cm),sf:n(x.snow?.fresh_cm),lo1:n(x.lifts?.open),lo2:n(x.lifts?.total),km1:n(x.slopes?.open_km),km2:n(x.slopes?.total_km),av:n(x.avalanche?.danger_level),src:[...new Set((x.source_details?.conditions||[]).filter(q=>q.attribution_required!==false&&/^https?:\/\//.test(q.url||'')).map(q=>q.url))].slice(0,4)}))};
+ await idb.set('ski',HS).catch(()=>{});return HS}
+async function hobLoad(){if(!hobOk()||hobBusy||document.hidden||navigator.onLine===false)return;const A=hobAct();if(!A.length)return;
+ const P={};for(const c of A)for(const s of c.spots)P[hobKey(s)]=1;const K=Object.keys(P).slice(0,20),F=hobF(),n=Date.now(),needF=n-F.at>36e5||K.some(k=>!F.f[k]),needS=A.some(c=>c.t==='snow')&&(!HS||n-HS.at>2*36e5);
+ if(!needF&&!needS)return;if(n-hobTry<60e3&&hobTry)return;hobTry=n;hobBusy=true;let ch=false;
+ await Promise.all([needF?(async()=>{const r=await extGet(`https://api.open-meteo.com/v1/forecast?latitude=${K.map(k=>k.split(',')[0])}&longitude=${K.map(k=>k.split(',')[1])}&hourly=temperature_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,snowfall,is_day&wind_speed_unit=kn&timezone=auto&forecast_days=7`,15000);if(!r.ok)throw 0;let j=await r.json();if(!Array.isArray(j))j=[j];
+   const f={};j.forEach((x,i)=>{const h=x.hourly;if(h&&K[i])f[K[i]]=h.time.map((t,q)=>[t,h.temperature_2m[q],h.wind_speed_10m[q],h.wind_gusts_10m[q],h.wind_direction_10m[q],h.weather_code[q],h.snowfall[q],h.is_day[q]])});HF={at:n,f};lsS('hobf',JSON.stringify(HF));ch=true})().catch(()=>{}):0,
+  needS?skiLoad().then(()=>{ch=true}).catch(()=>{}):0]);hobBusy=false;if(ch&&['start','hobbys'].includes(view)&&$('#sheet').classList.contains('hide'))render()}
+/* Blockiert ein Termin MICH? Zeitlich: wenn ich weg bin oder niemand eingetragen ist. Ganztägig: nur wenn ich weg bin. */
+const hobClash=(d,h1,h2,skip)=>{const s=+pdt(d,pad(h1)+':00'),e=+pdt(d,pad(h2)+':00');return S.events.find(x=>x!==skip&&+evStart(x)<e&&+evEnd(x)>s&&((x.away||[]).includes(me)||(!x.allday&&!(x.away||[]).length)))};
+const rainC=c=>(c>=51&&c<=67)||(c>=80&&c<=82)||c>=95;
+const hobRun=(H,ok,min)=>{let b=null,a=null;for(let i=0;i<=H.length;i++){if(i<H.length&&ok(H[i])&&(a==null||H[i].h===H[i-1].h+1)){if(a==null)a=i;continue}if(a!=null){if(i-a>=min&&(!b||i-a>b[1]-b[0]))b=[a,i];a=null}if(i<H.length&&ok(H[i]))a=i}return b&&H.slice(b[0],b[1])};
+function hobSpot(c,s){const R=(hobF().f[hobKey(s)]||[]).map(x=>({d:x[0].slice(0,10),h:+x[0].slice(11,13),c:x[1],w:x[2],g:x[3],o:x[4],k:x[5],sn:x[6]||0,day:x[7]})),now=new Date(),t=ymd(now),out=[];if(!R.length)return out;
+ const Q=c.t==='snow'?(HS?.L||[]).find(x=>x.id===s.id):null;if(c.t==='snow'&&!skiGood(Q))return out;
+ for(const d of [...new Set(R.map(x=>x.d))]){if(d<t)continue;const di=daysTo(d),H=R.filter(x=>x.d===d&&x.day&&x.h>=8&&x.h<21&&(d>t||x.h>now.getHours())&&x.w!=null);let r=null,x={};
+  if(c.t==='snow'){const D=H.filter(y=>y.h>=9&&y.h<16);if(D.length<4)continue;const g=Math.max(...D.map(y=>y.g)),wet=D.filter(y=>rainC(y.k)).length;if(g>35||wet>1)continue;const i0=R.findIndex(y=>y.d===d&&y.h===9),fr=R.slice(Math.max(0,i0-48),i0).reduce((q,y)=>q+y.sn,0),sun=D.filter(y=>y.k<=2).length>=D.length/2;r=D;x={fr:Math.round(fr),sun,g}}
+  else{const ok=c.t==='dry'?y=>y.c>=c.tmin&&y.c<=30&&y.w<16&&(y.k<=3||y.k===45):y=>y.w>=c.min&&y.w<=c.max&&y.g<=c.max+8&&y.k<95&&y.c>=c.tmin&&!(s.off||[]).includes(dir8(y.o)),m=c.t==='dry'?3:2;
+   r=hobRun(H,y=>ok(y)&&!hobClash(d,y.h,y.h+1),m)||hobRun(H,ok,m);if(!r)continue;r=r.slice(0,6);x={g:Math.max(...r.map(y=>y.g))}}
+  const a=r[0].h,b=r[r.length-1].h+1,cl=hobClash(d,a,b),bk=S.events.find(e=>e.hob===c.k&&e.d1===d&&(!(e.away||[]).length||e.away.includes(me))),mid=r[Math.floor(r.length/2)];
+  out.push({c,s,d,a,b,di,w:hAvg(r.map(y=>y.w)),t:hAvg(r.map(y=>y.c)),dir:dir8(mid.o),...x,Q,cl:bk?null:cl,bk,sc:(cl&&!bk?0:100)+r.length*4+(x.fr||0)+(x.sun?8:0)+([0,6].includes(pd(d).getDay())?6:0)-di*3})}
+ return out}
+const skiGood=q=>!!q&&q.st==='open'&&(q.lo2==null||q.lo1==null||q.lo1>=1)&&(q.sm==null||q.sm>=15);
+const hobBest=k=>{const L=(k?hobAct().filter(c=>c.k===k):hobAct()).flatMap(c=>c.spots.flatMap(s=>hobSpot(c,s))).sort((a,b)=>b.sc-a.sc),seen=new Set();return L.filter(x=>{const q=x.c.k+x.d;if(seen.has(q))return false;seen.add(q);return true})};
+const kn=v=>Math.round(v);
+function hobSub(x){const T=Math.round(x.t)+'°';return x.c.t==='wind'?`Wind Ø ${kn(x.w)} Knoten, Böen ${kn(x.g)}, aus ${x.dir} · ${T}`:x.c.t==='snow'?[x.fr>=3?`${x.fr} cm Neuschnee`:'',x.sun?'viel Sonne':'',T,x.Q?.lo2?`heute ${x.Q.lo1} von ${x.Q.lo2} Liften offen`:''].filter(Boolean).join(' · '):`trocken · ${T} · wenig Wind`}
+let HX=[];
+function hobRow(x){const i=HX.push(x)-1;return `<div class="row"><span style="flex:none;font-size:24px">${x.c.i}</span><div class="t"><b>${esc(fd(x.d))}, ${x.a}–${x.b} Uhr</b><span>${esc(x.s.n)} · ${esc(hobSub(x))}<br>${x.bk?'✅ steht im Kalender':x.cl?'⚠️ da hast du: '+esc(x.cl.title):'🗓 Lücke in deinem Kalender'}${x.di>4?' · Vorhersage noch unsicher':''}</span></div>${x.bk?'':`<button class="btn ${x.cl?'ghost ':''}sm" data-hobadd="${i}">Eintragen</button>`}</div>`}
+function hobAdd(x){openForm('events',null,{title:x.c.i+' '+x.c.n+': '+x.s.n,d1:x.d,t1:pad(x.a)+':00',d2:x.d,t2:pad(x.b)+':00',away:[me],note:hobSub(x)+' (Vorhersage vom '+new Date(hobF().at||Date.now()).toLocaleDateString('de-DE')+')',hob:x.c.k})}
+const hobCredit=()=>{const sk=hobAct().some(c=>c.t==='snow');return `<p class="mute wxs">Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>${hobF().at?', Stand '+ft(new Date(hobF().at)):''}${sk?'. Skigebiete: <a href="https://liftradar.eu/" target="_blank" rel="noopener">LiftRadar</a>, aus Meldungen der Gebiete':''}</p>`};
+const hobPick=()=>`<div class="chips">${Object.entries(HOB).map(([k,h])=>`<label class="chip"><input type="checkbox" data-hobt="${k}"${hobC(k).on?' checked':''}> ${h.i} ${esc(h.n)}</label>`).join('')}</div>`;
+function hobStart(){if(!mod('hobby')||!hobOk()||!hobAct().length)return '';setTimeout(hobLoad);HX=[];const L=hobBest().filter(x=>!x.cl&&!x.bk).slice(0,2);return L.length?card('Gute Tage für dein Hobby',L.map(hobRow).join('')+hobCredit(),' <a class="mute" href="#hobbys">alle</a>'):''}
+function skiLine(q){if(!q)return 'Status wird geladen oder nicht gemeldet';const old=q.ck&&Date.now()-new Date(q.ck)>48*36e5;return `${q.st==='open'?'🟢 offen':q.st==='closed'?'🔴 geschlossen':'⚪ keine Meldung'}${q.lo2&&q.lo1!=null?` · Lifte ${q.lo1}/${q.lo2}`:''}${q.km2&&q.km1!=null?` · Piste ${Math.round(q.km1)} von ${Math.round(q.km2)} km`:''}${q.sm!=null?` · Schnee ${q.sv!=null?q.sv+'–':''}${q.sm} cm`:''}${q.sf?` · ${q.sf} cm neu`:''}${q.av?` · Lawinenstufe ${q.av}`:''}${old?' · ⚠️ Meldung älter als 2 Tage':''}`}
+function hobNow(c,s){if(c.t==='snow')return skiLine((HS?.L||[]).find(x=>x.id===s.id));const n=new Date(),k=ymd(n)+'T'+pad(n.getHours())+':00',x=(hobF().f[hobKey(s)]||[]).find(y=>y[0]===k);return x?`jetzt ${kn(x[2])} Knoten, Böen ${kn(x[3])}, aus ${dir8(x[4])} · ${Math.round(x[1])}°`:'Vorhersage wird geladen'}
+const HCHK={wind:['Aktuelle Warnungen und Gewitter prüfen.','Ablandiger Wind treibt dich hinaus. Als Einsteiger dann nicht starten.','Jemandem sagen, wo du bist und wann du zurück bist.','Neopren nach Wassertemperatur wählen, nicht nach der Luft.','In Not: beim Brett bleiben, ausgestreckte Arme langsam heben und senken. Notruf 112.'],snow:['Kurz vorher auf der Seite des Gebiets nachsehen, ob die Lifte laufen.','Nur auf geöffneten Pisten bleiben. Abseits braucht es Ausrüstung, Kurs und Lawinenbericht.','Helm auf, erste Abfahrt locker.','Notruf in den Alpen: 112, in Österreich auch 140 (Bergrettung).'],dry:['Wasser, Snack, geladenes Handy.','Karte vorher offline speichern.','Jemandem die Route sagen.']};
+V.hobbys=()=>{if(!hobOk())return card('Gute Tage für dein Hobby',`<p style="margin-top:0">Such dir deine Hobbys und Orte aus. Die App prüft Wind, Wetter und Skigebiete und zeigt, wann es passt und du laut Kalender Zeit hast.</p>${hobPick()}<p class="mute wxs">Dafür fragt dieses Handy zwei freie Dienste ab: Open-Meteo (bekommt deine ausgewählten Orte) und LiftRadar (schickt immer die ganze Liste). Beide sehen deine IP-Adresse, aber keine Namen und keine Termine.</p><div class="acts"><button class="btn" data-hobon>Auf diesem Handy einschalten</button></div>`);
+ setTimeout(hobLoad);HX=[];const M=hobMine();if(!M.length)return card('Was machst du gern?',hobPick());
+ const A=hobAct(),L=hobBest().slice(0,6),empty0=A.length&&!Object.keys(hobF().f).length;
+ return (A.length?card('Die besten Tage',(L.length?L.map(hobRow).join(''):`<p class="mute" style="margin:0">${empty0?(navigator.onLine===false?'Ohne Internet nicht abrufbar.':'Wird geladen …'):'In den nächsten sieben Tagen passt es an deinen Orten nicht.'}</p>`)+hobCredit()):'')
+ +M.map(c=>card(c.i+' '+esc(c.n),(hobSeason(c)?'':`<p class="mute" style="margin:0 0 8px">Pause bis ${esc(['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'][c.from-1])}. Dann prüft die App wieder.</p>`)+(c.spots.length?c.spots.map(s=>{const q=c.t==='snow'&&(HS?.L||[]).find(x=>x.id===s.id);return `<div class="row"><div class="t"><b>${esc(s.n)}</b><span>${hobSeason(c)?esc(hobNow(c,s)):'gemerkt'}${hobSeason(c)&&q&&q.src.length?'<br>Quelle: '+q.src.map(u=>{let h='';try{h=new URL(u).hostname.replace(/^www\./,'')}catch{}return h?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(h)}</a>`:''}).filter(Boolean).join(', '):''}</span></div></div>`}).join(''):`<p style="margin:0">Noch kein ${c.t==='snow'?'Skigebiet':'Ort'} ausgewählt.</p>`)+`<div class="acts"><button class="btn ${c.spots.length?'ghost ':''}sm" data-hobset="${c.k}">${c.spots.length?'Orte und Einstellungen':c.t==='snow'?'Skigebiet wählen':'Ort wählen'}</button></div><details><summary class="mute">Vor dem Losfahren</summary><ul class="mute" style="padding-left:20px;margin:6px 0 0">${HCHK[c.t].map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('')
+ +card('Meine Hobbys',hobPick()+'<div class="acts"><button class="btn ghost sm" data-hoboff>Auf diesem Handy ausschalten</button></div>')
+ +'<p class="mute wxs" style="padding:0 6px">Vorhersagen können falsch liegen. Entscheide immer vor Ort.</p>'};
+let HB=null;
+const hobDist=(a,b)=>{const r=Math.PI/180,x=Math.sin((b.la-a.la)*r/2)**2+Math.cos(a.la*r)*Math.cos(b.la*r)*Math.sin((b.lo-a.lo)*r/2)**2;return 12742*Math.asin(Math.sqrt(x))};
+function openHob(k,res){const c=hobC(k),old=$('#pan'),y=HB?.k===k?old.scrollTop:0;HB={k,res:res||[]};const ms=(id,v)=>selO(MON.map((m,i)=>[i+1,m]),v,`data-hobm="${id}"`);
+ openSheet(`<h2>${c.i} ${esc(c.n)}<button class="x" data-close aria-label="Schließen">×</button></h2>
+ <h3>${c.t==='snow'?'Meine Skigebiete':'Meine Orte'}</h3>${c.spots.map((s,i)=>`<div class="row"><div class="t"><b>${esc(s.n)}</b><span>${esc(s.r||'')}</span></div><button class="x" data-hobdel="${i}" aria-label="Entfernen">×</button></div>${c.t==='wind'?`<p class="mute wxs" style="margin:6px 0 4px">Hier nicht starten bei Wind aus (ablandig):</p><div class="chips" style="margin-bottom:10px">${DIR8.map(d=>`<label class="chip"><input type="checkbox" data-hobdir="${i}|${d}"${(s.off||[]).includes(d)?' checked':''}> ${d}</label>`).join('')}</div>`:''}`).join('')||'<p class="mute">Noch nichts ausgewählt.</p>'}
+ <form class="cmf" id="hobq"><input id="hb_q" class="inl" autocomplete="off" placeholder="${c.t==='snow'?'Skigebiet suchen':'Ort oder See suchen'}"><button class="btn">Suchen</button></form>
+ <div class="acts" style="margin-top:8px"><button class="btn ghost sm" data-hobnear="gps">${c.t==='snow'?'In meiner Nähe':'Hier, wo ich bin'}</button>${c.t==='snow'&&ortHome()?'<button class="btn ghost sm" data-hobnear="home">Nahe Zuhause</button>':''}</div><p class="mute wxs" id="hb_m" role="status"></p>
+ ${HB.res.map((r,i)=>`<div class="row"><div class="t"><b>${esc(r.n)}</b><span>${esc([r.km!=null?'etwa '+Math.round(r.km)+' km Luftlinie':'',r.r,c.t==='snow'?skiLine(r):''].filter(Boolean).join(' · '))}</span></div><button class="btn sm" data-hobpick="${i}">+</button></div>`).join('')}
+ <h3>Wann im Jahr?</h3><div style="display:flex;gap:8px;align-items:center">${ms('from',c.from)} bis ${ms('to',c.to)}</div>
+ ${HLV[k]?`<h3>Mein Können</h3><div class="chips">${HLV[k].map(([n,a,b],i)=>`<button type="button" class="chip" style="${c.min===a&&c.max===b?'border-color:var(--plum);font-weight:700':''}" data-hoblv="${i}">${n}</button>`).join('')}</div>`:''}
+ ${c.t!=='snow'?`<div class="form" style="margin-top:12px">${c.t==='wind'?`<label class="fld half"><span>Wind ab (Knoten)</span><input inputmode="numeric" data-hobn="min" value="${c.min}"></label><label class="fld half"><span>Wind bis (Knoten)</span><input inputmode="numeric" data-hobn="max" value="${c.max}"></label>`:''}<label class="fld half"><span>Luft ab (°C)</span><input inputmode="numeric" data-hobn="tmin" value="${c.tmin}"></label></div>`:'<p class="mute wxs">Als guter Tag zählt: Gebiet meldet „offen“, kein Regen, keine stürmischen Böen. Neuschnee und Sonne kommen nach oben.</p>'}
+ ${c.t==='wind'?'<p class="mute wxs">Die Stufen sind Richtwerte. Segel, Gewicht und Revier verschieben sie, pass sie dir an.</p>':''}`);$('#pan .mic')?.remove();$('#pan').scrollTop=y}
+const hbSay=t=>{const e=$('#hb_m');if(e)e.textContent=t};
+async function hobFind(q){q=q.trim();if(q.length<2)return;const k=HB.k;hbSay('Suche …');
+ try{if(hobC(k).t==='snow'){const nz=x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),W=nz(q).split(/\s+/),L=(await skiLoad()).L.filter(x=>{const h=nz(x.n+' '+x.r+' '+x.al);return W.every(w=>h.includes(w))}).slice(0,12);if(HB?.k!==k)return;openHob(k,L);hbSay(L.length?'':'Kein Skigebiet gefunden.')}
+  else{const r=await extGet('https://geocoding-api.open-meteo.com/v1/search?count=8&language=de&name='+encodeURIComponent(q));if(!r.ok)throw 0;const L=((await r.json()).results||[]).map(x=>({id:'g'+x.id,n:String(x.name),r:[x.admin1,x.country].filter(Boolean).join(', '),la:+x.latitude,lo:+x.longitude}));if(HB?.k!==k)return;openHob(k,L);hbSay(L.length?'':'Nichts gefunden. Such den nächsten Ort am Wasser.')}}
+ catch{hbSay('Die Suche klappt gerade nicht. Bitte später nochmal.')}}
+async function hobNear(p){const k=HB?.k;if(!k)return;if(hobC(k).t!=='snow'){const q={la:Math.round(p.la*100)/100,lo:Math.round(p.lo*100)/100};openHob(k,[{id:'p'+uid(),n:'Hier bei '+q.la.toLocaleString('de-DE')+' / '+q.lo.toLocaleString('de-DE'),r:'',...q}]);return}
+ hbSay('Skigebiete werden geladen …');try{const L=(await skiLoad()).L.map(x=>({...x,km:hobDist(p,x)})).sort((a,b)=>a.km-b.km);if(HB?.k!==k)return;const near=L.slice(0,8),op=L.filter(x=>x.st==='open'&&!near.includes(x)).slice(0,Math.max(0,5-near.filter(x=>x.st==='open').length));openHob(k,[...near,...op]);hbSay('')}catch{hbSay('Die Liste lässt sich gerade nicht laden.')}}
 
 V.vorsorge=()=>{const isAd=memberById(me)&&memberById(me).kind!=='child';let h='';
  const shared=S.vorsorge.filter(x=>x.kind==='teilen'&&memberById(x.who));
@@ -895,6 +991,7 @@ const capFirst=t=>t.charAt(0).toUpperCase()+t.slice(1);
 function voiceItems(t){return t.replace(/\b(bitte|setz(e)?|schreib(e)?|pack(e)?|tu(e)?|wir brauchen|brauchen|noch|mal|auf die einkaufsliste|auf die liste|einkaufsliste|zur einkaufsliste|kaufen|besorgen|einkaufen)\b/gi,' ').split(/,|\bund\b|\bsowie\b|\bplus\b/i).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>1).map(capFirst)}
 async function voiceCommand(raw){const t=raw.trim(),l=t.toLowerCase();if(!t)return;
  const pets=S.pets.filter(p=>!p.left),petIn=pets.find(p=>l.includes(p.name.toLowerCase()))||(pets.length===1?pets[0]:null);
+ {const hk=mod('hobby')&&(/windsurf/.test(l)?'wind':/snowboard|\bski(fahren|gebiet|tag|urlaub)?\b/.test(l)?'snow':/\bkite|\bkiten|wingfoil/.test(l)?'kite':/\bsup\b|stand.?up|kajak/.test(l)?'sup':'');if(hk&&hobC(hk).on&&!/kaufen|euro|€|liste/.test(l)){const v=voiceDate(t),L=hobBest(hk).filter(x=>!x.bk&&(!v.hit||x.d===v.d1)),b=L.find(x=>!x.cl)||L[0];if(/trag|termin|kalender|plan/.test(l)){if(b){hobAdd(b);return}if(!v.hit){location.hash='hobbys';toast('Gerade gibt es keinen passenden Tag.');return}}else if(!v.hit||b){location.hash='hobbys';return}}}
  if(/einkaufsliste|auf die liste|wir brauchen|\bkaufen\b|besorgen/.test(l)&&mod('shopping')){const it=voiceItems(t);if(it.length){for(const x of it)DATA.shopping={...(DATA.shopping||{}),[uid()]:{title:x,by:me,done:false,_u:Date.now(),_by:me}};rebuild();await save('shopping');toast('Auf der Liste: '+it.join(', '));return}}
  if(/gassi/.test(l)&&petIn){await put('petLog',uid(),{pet:petIn.id,type:'gassi',date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()});toast('Gassi mit '+petIn.name+' eingetragen');return}
  if(/gefüttert|futter gegeben|fressen gegeben/.test(l)&&petIn){await put('petLog',uid(),{pet:petIn.id,type:'futter',date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()});toast(petIn.name+' gefüttert eingetragen');return}
@@ -1254,7 +1351,7 @@ V.haushalt=()=>{const ms=members(),wk=true;
  <p>Auf diesem Gerät bist du <b>${esc(nm(me))}</b>. <button class="btn ghost sm" data-whoami>Ändern</button></p>
  <div class="acts"><a class="btn ghost sm" href="#trennung">Jemand zieht aus / Trennung …</a></div>`)
  +card('🆘 Notfall-Infos',`<p class="mute">Erscheint unter Notfall und ist immer offline verfügbar.</p><textarea class="inl" id="hh_emerg" data-hhd2="emerg" rows="6" style="width:100%" placeholder="Notfallkontakte, Hausarzt, Kinderarzt, Tierarzt, Versicherungsnummern, Allergien, Ersatzschlüssel bei …">${esc(H().emerg||'')}</textarea>`)
- +card('Module',`<p class="mute">Schaltet ein, was ihr braucht. Ausgeschaltete Bereiche verschwinden, die Daten bleiben erhalten.</p>${Object.keys(DEFMOD).map(k=>`<label class="chk"><input type="checkbox" data-mod="${k}"${mod(k)?' checked':''}> ${esc(MODN[k])}</label>`).join('')}`)
+ +card('Module',`<p class="mute">Vorgabe für alle im Haushalt. Wer es anders möchte, stellt es <a href="#anpassen">nur für sich</a> ein.</p>${Object.keys(DEFMOD).map(k=>`<label class="chk"><input type="checkbox" data-mod="${k}"${hmod(k)?' checked':''}> ${esc(MODN[k])}</label>`).join('')}`)
  +pushCard()
  +extCard()
  +card('🔒 Mein privater Bereich',PKEY?`<p>Offen. Private Kredite, Konten und Vorsorge sind mit deinem eigenen Passwort verschlüsselt – die anderen können sie nicht lesen, auch nicht mit dem Haushalts-Passwort.</p><div class="acts"><button class="btn ghost" data-privclose>Schließen & vom Gerät entfernen</button></div>`
@@ -1361,8 +1458,8 @@ async function rekey(){const msg=t=>{$('#rk_msg').textContent=t};const p=$('#rk_
  catch(e){KEY=oK;MAC=oM;msg('Abgebrochen – es wurde nichts Altes gelöscht. Bitte erneut versuchen.')}}
 
 /* ================= Render ================= */
-const T={start:'',gesundheit:'Gesundheit',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',ernstfall:'Ernstfall',trennung:'Auszug & Trennung',willkommen:'Willkommen',vorsorge:'Vorsorge',privat:'Mein Bereich',importe:'Importe',listen:'Planen'};
-const SUBV=['import','gesundheit','vorsorge','privat','importe','notfall','ernstfall','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
+const T={start:'',gesundheit:'Gesundheit',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',ernstfall:'Ernstfall',hobbys:'Hobbys',anpassen:'Meine App',trennung:'Auszug & Trennung',willkommen:'Willkommen',vorsorge:'Vorsorge',privat:'Mein Bereich',importe:'Importe',listen:'Planen'};
+const SUBV=['import','gesundheit','vorsorge','privat','importe','notfall','ernstfall','hobbys','anpassen','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
 function header(){
  $('#htitle').textContent=KEY&&S.hh&&me?(view==='start'?'Hallo '+nm(me):T[view]||'Zuhause'):'Zuhause';
  $('#hsub').textContent=S.hh?hhName().toLowerCase()+(syncErr?' · '+(syncErr==='offline'?'offline':'⚠ '+syncErr):''):'zuhause';
@@ -1470,7 +1567,7 @@ const SPEC={
 const NEWT={lists:'Neue Liste',expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',petItems:'Futter oder Mittel',acts:'Gemeinsame Aktivität',meals:'Essen planen',docs:'Neues Dokument',vorsorge:'Neue Vorsorge'};
 const NOPH=['budgets','income','recurring','biz','pets','accounts'];
 function openForm(col,item,pre){
- formCol=col;formItem=item||null;formHid=!item&&pre&&(pre.ms||pre.act)?{...(pre.ms?{ms:pre.ms}:{}),...(pre.act?{act:pre.act}:{})}:{};formSpec=SPEC[col]();formPhotos=[...(item?.photos||[])];formPriv=!!item?._priv;const v={...(pre||{}),...(item||{})};if(item?._priv)v.priv=true;if(col==='expenses'&&num(v.amount)<0){v.amount=Math.abs(num(v.amount));v.refund=true}
+ formCol=col;formItem=item||null;formHid=!item&&pre&&(pre.ms||pre.act||pre.hob)?{...(pre.hob?{hob:pre.hob}:{}),...(pre.ms?{ms:pre.ms}:{}),...(pre.act?{act:pre.act}:{})}:{};formSpec=SPEC[col]();formPhotos=[...(item?.photos||[])];formPriv=!!item?._priv;const v={...(pre||{}),...(item||{})};if(item?._priv)v.priv=true;if(col==='expenses'&&num(v.amount)<0){v.amount=Math.abs(num(v.amount));v.refund=true}
  openSheet(`<h2>${item?'Bearbeiten':NEWT[col]}<button class="x" data-close aria-label="Schließen">×</button></h2>${col==='expenses'&&!item?`<label class="btn ghost sm" id="scanlab" style="margin-bottom:10px">📷 Bon auslesen <input type="file" accept="image/*" capture="environment" hidden data-scanform></label>`:''}<form class="form" id="frm">${formSpec.map(f=>field(f,v[f.k])).join('')}</form>
  ${!NOPH.includes(col)?`<div class="ph" id="fph">${phHTML(formPhotos,true)}</div>${upBtns(['contracts','docs','loans','assets','vehicles','vorsorge'].includes(col))}`:''}
  <div class="acts"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-close>Abbrechen</button>${col==='petItems'&&item?`<button class="btn del" data-pitdel="${esc(item.id)}">Entfernen</button>`:''}</div>`);
@@ -2383,6 +2480,7 @@ document.addEventListener('submit',e=>{if(e.target.id==='chatf'){e.preventDefaul
  if(e.target.id==='qexpf'){e.preventDefault();const t=$('#q_title').value.trim();if(!t){$('#q_title').focus();return}
   const r=recentExp().find(x=>x.title.toLowerCase()===t.toLowerCase())||(()=>{const u=S.rules.find(x=>x.key===mKey(t));return{title:t,cat:u?.cat||'',split:u?.split||'key',for:u?.for||'',veh:u?.veh||'',biz:u?.biz||''}})();quickExp(-1,{...r,title:t});return}
  if(e.target.id==='qshopf'){e.preventDefault();const i=$('#q_shop'),v=i.value.trim();if(!v)return;i.value='';for(const t of v.split(/\s*,\s*/).filter(Boolean))put('shopping',uid(),{title:t,by:me,done:false});toastA(v+' auf der Liste','',null,1800);i.focus();return}
+ if(e.target.id==='hobq'){e.preventDefault();hobFind($('#hb_q').value);return}
  if(e.target.id==='scnum'){e.preventDefault();const i=$('#sc_n'),c=i.value.replace(/\D/g,'');if(!eanOk(c)){scSay('Die Nummer stimmt nicht. Bitte alle Ziffern unter dem Strichcode eintippen.');return}i.value='';scAskEnd();scHit(eanN(c),true);return}
  if(e.target.id==='scname'){e.preventDefault();const t=$('#sc_t').value.trim(),{code,i}=e.target.dataset;if(!t)return;scLearn(code,t);scAskEnd();if(i!==''){const x=scN[+i],r=x&&S.shopping.find(s=>s.id===x.id);if(r){put('shopping',x.id,{...r,title:t});x.t=t;scSay('Umbenannt. Die App merkt sich den Namen.');scDraw()}}else scAdd(code,t);return}
  if(e.target.id==='invf'){e.preventDefault();invGo();return}
@@ -2439,6 +2537,15 @@ document.addEventListener('click',async e=>{
  if('hclip' in d){try{const x=await navigator.clipboard.readText();hSay('Wird übernommen …');await hText(x)}catch{hSay('Kein Zugriff auf die Zwischenablage. Tipp nochmal und erlaube das Einfügen.')}return}
  if('hmanopen' in d){openHman();return}
  if('lvopen' in d){openLive();return}
+ if('hobon' in d){lsS('hob','1');hobTry=0;render();return}
+ if('hoboff' in d){lsS('hob',null);lsS('hobf',null);HF=null;HS=null;await idb.set('ski',null);render();toast('Ausgeschaltet. Deine Orte bleiben gemerkt.');return}
+ if('hobset' in d){HB=null;openHob(d.hobset);return}
+ if('hobadd' in d){const x=HX[+d.hobadd];if(x)hobAdd(x);return}
+ if('hobdel' in d){const k=HB.k;await Promise.resolve();const w=hobSet(k,{spots:hobC(k).spots.filter((_,i)=>i!==+d.hobdel)});openHob(k,HB.res);await w;return}
+ if('hobpick' in d){const k=HB.k,r=HB.res[+d.hobpick],c=hobC(k);if(!r)return;if(c.spots.some(x=>x.id===r.id)){hbSay('Ist schon dabei.');return}if(c.spots.length>=8){hbSay('Mehr als acht Orte gehen nicht.');return}const w=hobSet(k,{on:true,spots:[...c.spots,{id:r.id,n:r.n,r:r.r||'',la:r.la,lo:r.lo}]});hobTry=0;openHob(k,[]);toast(r.n+' hinzugefügt');hobLoad();await w;return}
+ if('hoblv' in d){const k=HB.k,[,a,b]=HLV[k][+d.hoblv],w=hobSet(k,{min:a,max:b});openHob(k,HB.res);await w;return}
+ if('hobnear' in d){const h=ortHome();if(d.hobnear==='home'&&h){await hobNear({la:+h.la,lo:+h.lo});return}if(!navigator.geolocation){hbSay('Dieses Gerät gibt keinen Standort her.');return}hbSay('Standort wird gesucht …');navigator.geolocation.getCurrentPosition(p=>hobNear({la:p.coords.latitude,lo:p.coords.longitude}),()=>hbSay('Standort nicht verfügbar oder nicht erlaubt.'),{timeout:15000,maximumAge:6e5});return}
+ if('myreset' in d){await meSave({mods:{}});return}
  if('lvrun' in d){location.href='shortcuts://run-shortcut?name=Zuhause';return}
  if('lvcopy' in d){const x=d.lvcopy==='tpl'?LTPL:LVS;if(typeof x!=='string'){toast('Lädt noch. Gleich nochmal tippen.');openLive();return}try{await navigator.clipboard.writeText(x);toast(d.lvcopy==='tpl'?'Vorlage kopiert':'Skript kopiert')}catch{toast('Kopieren nicht erlaubt')}return}
  if('lvlink' in d){t.disabled=true;try{location.href=await lvLink()}finally{t.disabled=false}return}
@@ -2691,12 +2798,19 @@ document.addEventListener('change',async e=>{
  if(el.id==='ck_c'){const c=CHK[el.value];$('#ck_t').value=c[0];$('#ck_e').value=c[1];return}
  if(el.id==='pas_i'){$('#pas_n').style.display=el.value?'none':'';return}
  if(el.matches('[data-offl]')){lsS('offl',el.checked?'1':'0');return}
+ if(el.matches('[data-mymod]')){await meSave({mods:{...(mePref().mods||{}),[el.dataset.mymod]:el.checked}});return}
+ if(el.matches('[data-myst]')){await meSave({st:{...(mePref().st||{}),[el.dataset.myst]:el.checked}});return}
+ if(el.matches('[data-hobx]')){lsS('hob',el.checked?'1':null);hobTry=0;return}
+ if(el.matches('[data-hobt]')){await hobSet(el.dataset.hobt,{on:el.checked});return}
+ if(el.matches('[data-hobm]')){await hobSet(HB.k,{[el.dataset.hobm]:+el.value});return}
+ if(el.matches('[data-hobn]')){const f=el.dataset.hobn,v=Math.round(num(el.value)),c={...hobC(HB.k),[f]:clamp(v,f==='tmin'?-10:0,f==='tmin'?35:50)};if(c.min>=c.max){hbSay('„Ab“ muss kleiner sein als „bis“.');el.value=hobC(HB.k)[f];return}el.value=c[f];await hobSet(HB.k,{[f]:c[f]});return}
+ if(el.matches('[data-hobdir]')){const[i,q]=el.dataset.hobdir.split('|'),L=hobC(HB.k).spots.map((x,j)=>j!==+i?x:{...x,off:el.checked?[...(x.off||[]),q]:(x.off||[]).filter(y=>y!==q)});await hobSet(HB.k,{spots:L});return}
  if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}
 });
 
 /* ================= Start ================= */
 let polling=false;
-function startPolling(){if(polling)return;polling=true;setInterval(()=>{if(view==='start'&&KEY)wxLoad()},6e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY&&view==='start')wxLoad()});let tick=0;setInterval(()=>{tick++;if(!document.hidden&&KEY&&(view==='chat'||tick%4===0))sync()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY)sync()});addEventListener('online',()=>{if(KEY){syncErr='';sync()}});addEventListener('offline',()=>{syncErr='offline';header()});regBg()}
+function startPolling(){if(polling)return;polling=true;setInterval(()=>{if(KEY&&['start','hobbys'].includes(view)){if(view==='start')wxLoad();hobLoad()}},6e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY&&view==='start')wxLoad()});let tick=0;setInterval(()=>{tick++;if(!document.hidden&&KEY&&(view==='chat'||tick%4===0))sync()},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&KEY)sync()});addEventListener('online',()=>{if(KEY){syncErr='';sync()}});addEventListener('offline',()=>{syncErr='offline';header()});regBg()}
 async function regBg(){try{const r=await navigator.serviceWorker?.ready;if(r&&'periodicSync' in r){const st=await navigator.permissions.query({name:'periodic-background-sync'});if(st.state==='granted')await r.periodicSync.register('zz-sync',{minInterval:4*3600e3})}}catch{}}
 async function startApp(){
  try{await loadToken()}catch{await idb.clear();location.reload();return}

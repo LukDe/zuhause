@@ -187,6 +187,18 @@ Eine Web-App darf nicht direkt auf Apple Health oder Health Connect zugreifen. W
 
 Mehr → Für den Ernstfall geregelt. Checkliste für jede Person, den Haushalt und jede Firma: Status, wer, Telefon, Ablageort, Notiz, Dokument. Jeder Punkt ist für den Haushalt sichtbar oder privat. „Ernstfall-Blatt drucken“ enthält auch die eigenen privaten Punkte, für einen verschlossenen Umschlag. Nach einem Jahr erinnert die App ans Prüfen. Keine Passwörter eintragen, nur wo sie liegen.
 
+## Meine App einrichten
+
+Mehr → Meine App einrichten. Jede Person wählt Bereiche und Karten der Startseite für sich, auf allen eigenen Geräten. Die Module unter „Haushalt & Einstellungen“ sind nur die Vorgabe. Dienste von außen gelten je Gerät.
+
+## Hobbys
+
+Mehr → Hobbys. Windsurfen, Kiten, SUP, Snowboard/Ski, Wandern/Rad mit eigenen Orten, Jahreszeit und Grenzwerten. Die App sucht in den nächsten sieben Tagen passende Zeiten und gleicht sie mit dem Kalender ab. Geprüft wird beim Öffnen der App.
+
+- Vorhersage: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, freier Zugang nur nicht-kommerziell). Der Dienst bekommt die gewählten Orte, auf etwa 1 km gerundet.
+- Skigebiete: [LiftRadar](https://liftradar.eu/) (CC BY 4.0), aus Meldungen der Gebiete. Es wird immer die ganze Liste geladen, höchstens alle zwei Stunden. Entfernungen rechnet das Handy selbst aus.
+- Beide sind aus, bis man sie auf dem Gerät einschaltet.
+
 ## Haustiere
 
 - **Tagebuch:** Gassi, Futter usw. mit einem Tipp. × löscht einen Eintrag (mit „Rückgängig“), Antippen ändert Uhrzeit und Notiz. Kurz hintereinander doppelt eingetragen fragt die App nach.
