@@ -165,6 +165,12 @@ Beim Import werden Unterkonten (Pockets, Spaces, Tagesgeld) und Umbuchungen aufs
 
 Unter Planen → Listen: **Checklisten** (z. B. „Vor dem Urlaub“) mit Datum, wer was macht und Erinnerung am Vorabend und am Morgen. Nach dem Abhaken lässt sich eine Liste für nächstes Mal aufheben. **Einkaufslisten für später** (z. B. „Nach dem Urlaub“) stehen im Einkauf-Tab neben der normalen Liste – mit einem Tag, ab dem eingekauft wird, und einem Knopf, der alles in die Einkaufsliste übernimmt. Mehrere Einträge auf einmal: einen pro Zeile einfügen.
 
+## Haustiere
+
+- **Tagebuch:** Gassi, Futter usw. mit einem Tipp. × löscht einen Eintrag (mit „Rückgängig“), Antippen ändert Uhrzeit und Notiz. Kurz hintereinander doppelt eingetragen fragt die App nach.
+- **Futter & Mittel:** Futter, Nahrungsergänzung, Beruhigung, Medikamente mit Fotos, Menge und Anlass. „Gegeben“ schreibt ins Tagebuch und zeigt, wer zuletzt wann etwas gegeben hat. Beruhigung und Medikamente erscheinen auch in den Notfall-Infos. Mengen trägt nur ihr ein, die App schlägt keine Dosierung vor.
+- **Fotos zuordnen:** Fotos aus dem Steckbrief einem Futter, Mittel oder den Dokumenten zuweisen.
+
 ## Benachrichtigungen
 
 Mehr → Haushalt & Einstellungen → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: erst zum Home-Bildschirm hinzufügen, ab iOS 16.4).

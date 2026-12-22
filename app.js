@@ -887,16 +887,57 @@ V.geschaefte=()=>{if(!S.biz.length)return card('Geschäfte & Firmen',`<p>Laden, 
  +(docs.length?card('Dokumente',docs.map(d=>row('docs',d,d.title,esc(d.kind||''),'',null)).join('')):'')
  +scanFab(b.id)};
 const PETF=[['species','Tierart'],['birth','Geburtstag','date'],['breed','Rasse / Besonderheiten'],['chip','Chipnummer'],['vet','Tierarzt (Name, Adresse)'],['vetTel','Tierarzt Telefon','tel'],['emergency','Tierklinik / Notdienst','area'],['food','Futter: was, wie viel, wann','area'],['meds','Medikamente & Allergien','area'],['vacc','Nächste Impfung','date'],['worm','Nächste Wurmkur / Zeckenschutz','date'],['ins','Versicherung'],['sitters','Betreuungspersonen & Telefonnummern','area'],['alone','Wie lange kann es allein bleiben? Was hilft?','area'],['notes','Sonstiges','area']];
+/* ---- Tiere: Futter & Mittel. Liegen im Tier-Eintrag (items), damit sie bei Trennung/Mitnahme-Paket automatisch mitgehen. Dosierungen trägt nur der Haushalt ein, die App schlägt keine vor. ---- */
+const PART={futter:['🥣','Futter'],leckerli:['🦴','Leckerli'],ergaenzung:['🌿','Nahrungsergänzung'],beruhigung:['😌','Beruhigung'],medikament:['💊','Medikament'],pflege:['🧴','Pflege, Zecken, Flöhe']};
+const PCARE=['beruhigung','medikament','pflege'];
+const petCur=()=>S.pets.find(x=>x.id===sub.pet)||S.pets[0];
+const petPh=p=>[...(p.photos||[]),...(p.items||[]).flatMap(i=>i.photos||[])];
+const petMeds=p=>(p.items||[]).filter(i=>['beruhigung','medikament'].includes(i.art)).map(i=>i.name+(i.dose?' ('+i.dose+')':'')+(i.when?', '+i.when:'')).join(' · ');
+const plT=x=>x.type==='mittel'?(PART[x.art]||['💊'])[0]+' '+(x.iname||'Mittel')+' gegeben':(PLT[x.type]||['','Eintrag']).join(' ').trim();
+const plWhen=x=>(x.date===ymd(new Date())?'heute':x.date===ymd(new Date(Date.now()-864e5))?'gestern':fd(x.date))+' '+(x.time||'');
+const plLast=(pid,f)=>S.petLog.filter(x=>x.pet===pid&&f(x)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))[0];
+const plAge=x=>x?(Date.now()-+new Date(x.date+'T'+(x.time||'00:00')))/6e4:1e9;
+async function plAdd(v){const id=uid(),r={...v,date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()};const w=put('petLog',id,r);toastA((petById(v.pet)?.name||'Tier')+': '+plT(r)+' um '+r.time,'Rückgängig',()=>del('petLog',id),7000);await w}
+async function plDel(id){const x=S.petLog.find(y=>y.id===id);if(!x)return;const r={...x};delete r.id;const w=del('petLog',id);toastA('Gelöscht: '+plT(x)+' '+(x.time||''),'Rückgängig',()=>put('petLog',id,r),7000);await w}
+// Schon eingetragen? Bei Gassi/Futter innerhalb von 10 Minuten, bei Mitteln innerhalb von 12 Stunden nachfragen
+function plAsk(v,last){openSheet(`<h2>Schon eingetragen<button class="x" data-close aria-label="Schließen">×</button></h2><p><b>${esc(plT(last))}</b><br>${esc(plWhen(last))} von ${esc(nm(last.by))}</p><p>Trotzdem noch einmal eintragen?</p><div class="acts"><button class="btn" data-close>Nein</button><button class="btn ghost" data-plyes>Ja, noch einmal</button></div>`);PLV=v}
+let PLV=null;
+async function plQuick(v){const same=x=>x.type===v.type&&(x.item||'')===(v.item||''),last=plLast(v.pet,same);
+ if(plAge(last)<(v.type==='mittel'&&PCARE.includes(v.art)?720:10)&&plAge(last)>-5)return plAsk(v,last);await plAdd(v)}
+function petItems(p){const I=p.items||[];return (p.photos||[]).length?card('Fotos zuordnen',`<p class="mute" style="margin:0 0 8px">Im Steckbrief ${p.photos.length===1?'liegt 1 Foto':'liegen '+p.photos.length+' Fotos'}. Gehört etwas davon zu einem Futter oder Mittel?</p><div class="ph">${phHTML(p.photos)}</div><div class="acts"><button class="btn sm" data-pitass>Fotos zuordnen</button></div>`):''}
+function petItemsView(p){const I=p.items||[];return petItems(p)+(I.length?Object.keys(PART).filter(a=>I.some(i=>i.art===a)).map(a=>card(PART[a][0]+' '+PART[a][1],I.filter(i=>i.art===a).map(i=>{const l=plLast(p.id,x=>x.item===i.id);
+  return `<div class="pit"><b>${esc(i.name)}</b>${i.dose||i.when?`<span>${esc([i.dose,i.when].filter(Boolean).join(' · '))}</span>`:''}${i.note?`<span class="mute" style="white-space:pre-line">${esc(i.note)}</span>`:''}${(i.photos||[]).length?`<div class="ph">${phHTML(i.photos)}</div>`:''}<span class="mute">${l?'Zuletzt '+esc(plWhen(l))+', '+esc(nm(l.by)):'Noch nicht eingetragen'}</span><div class="acts"><button class="btn sm" data-pitgive="${esc(i.id)}">✓ Gegeben</button><button class="btn ghost sm" data-pitedit="${esc(i.id)}">Bearbeiten</button>${mod('shopping')?`<button class="btn ghost sm" data-pitshop="${esc(i.id)}">🛒 Ist leer</button>`:''}</div></div>`}).join(''))).join('')
+  :card('Futter & Mittel',empty('Was bekommt '+p.name+'? Zum Beispiel Futter, Nahrungsergänzung oder etwas zur Beruhigung, mit Foto, Menge und wann.')))
+ +`<div class="acts"><button class="btn" data-pitnew>+ Futter oder Mittel</button></div>`}
+/* Fotos aus dem Steckbrief zuordnen */
+let PAS=null;
+function pitAssign(){const p=petCur(),P=p?.photos||[];if(!P.length){closeSheet();return}PAS={sel:new Set(P.length===1?[P[0].id]:[]),pid:p.id};
+ openSheet(`<h2>Fotos zuordnen<button class="x" data-close aria-label="Schließen">×</button></h2><p style="margin-top:0"><b>1. Tipp die Fotos an, die zusammengehören</b></p><div class="ph pas">${P.map(x=>`<figure data-pass="${esc(x.id)}" class="${PAS.sel.has(x.id)?'on':''}">${x.t==='pdf'?'<span class="pdf">PDF</span>':`<img data-ph="${esc(x.id)}" data-ty="${esc(x.type||'image/jpeg')}" alt="Foto">`}</figure>`).join('')}</div>
+ <p><b>2. Wozu gehören sie?</b></p><div class="form" id="pasf"><label class="fld">${selO([['','Etwas Neues'],...(p.items||[]).map(i=>[i.id,(PART[i.art]||[''])[0]+' '+i.name])],'','id="pas_i"')}</label>
+ <div id="pas_n" class="form" style="width:100%"><label class="fld"><span>Name</span><input class="inl" id="pas_t" autocomplete="off" placeholder="So heißt es auf der Packung"></label><label class="fld"><span>Art</span>${selO([...Object.entries(PART).map(([k,[i,l]])=>[k,i+' '+l]),['doc','🗂 Dokument (Impfpass, Versicherung …)']],'futter','id="pas_a"')}</label></div></div>
+ <p id="pas_m" role="status" style="color:var(--coral);font-weight:600"></p><div class="acts"><button class="btn" data-passave>Zuordnen</button><button class="btn ghost" data-close>Fertig</button></div>`)}
+async function pasSave(){const p=S.pets.find(x=>x.id===PAS?.pid);if(!p)return;const say=t=>{$('#pas_m').textContent=t},ph=(p.photos||[]).filter(x=>PAS.sel.has(x.id)),iid=$('#pas_i').value,t=$('#pas_t').value.trim(),a=$('#pas_a').value;
+ if(!ph.length)return say('Bitte erst ein Foto antippen.');if(!iid&&!t)return say('Bitte einen Namen eingeben.');
+ const n={...p,photos:(p.photos||[]).filter(x=>!PAS.sel.has(x.id))};let what;
+ if(iid){n.items=(p.items||[]).map(i=>i.id===iid?{...i,photos:[...(i.photos||[]),...ph]}:i);what=n.items.find(i=>i.id===iid)?.name}
+ else if(a==='doc'){what='Dokumente: '+t;await put('docs',uid(),{title:t,kind:DOCK.find(k=>/tier/i.test(k))||DOCK[DOCK.length-1],owner:p.id,photos:ph,by:me,ts:Date.now()})}
+ else{what=t;n.items=[...(p.items||[]),{id:uid(),name:t,art:a,photos:ph}]}
+ const w=put('pets',p.id,n);toast('Zugeordnet zu '+what);if(n.photos.length)pitAssign();else{closeSheet();sub.pt=a==='doc'&&!iid?'s':'m';render()}await w}
+function pitForm(i){openForm('petItems',i||null)}
+async function pitSave(o){const p=petCur(),it=formItem;if(!p)return;const id=it?.id||uid(),v={...(it||{}),...o,id,photos:formPhotos},L=p.items||[];closeSheet();toast('Gespeichert');sub.pt='m';await put('pets',p.id,{...p,items:it?L.map(x=>x.id===id?v:x):[...L,v]});render()}
+async function pitDel(id){const p=petCur(),i=(p?.items||[]).find(x=>x.id===id);if(!i)return;closeSheet();const w=put('pets',p.id,{...p,items:p.items.filter(x=>x.id!==id),photos:[...(p.photos||[]),...(i.photos||[])]});toast(i.name+' entfernt'+((i.photos||[]).length?'. Fotos liegen wieder im Steckbrief.':''));await w;render()}
+
 V.tiere=()=>{if(!S.pets.length)return card('Haustiere',empty('Noch kein Tier angelegt.'))+`<button class="btn fab" data-new="pets">+ Tier</button>`;
  const p=S.pets.find(x=>x.id===sub.pet)||S.pets[0];
- const tabs=(S.pets.length>1?`<div class="seg">${S.pets.map(x=>`<button data-pt="${esc(x.id)}" class="${x.id===p.id?'on':''}">${esc(x.name)}</button>`).join('')}</div>`:'')+`<div class="seg"><button data-pts="s" class="${(sub.pt||'t')==='s'?'on':''}">Steckbrief</button><button data-pts="t" class="${(sub.pt||'t')==='t'?'on':''}">Tagebuch</button></div>`;
- if((sub.pt||'t')==='t'){const L=S.petLog.filter(x=>x.pet===p.id).sort((a,b)=>(String(b.date)+String(b.time)).localeCompare(String(a.date)+String(a.time))),w=L.filter(x=>x.type==='gewicht'&&num(x.value)).slice(0,10).reverse(),wm=Math.max(1,...w.map(x=>num(x.value)));
-  let last='',h='';for(const x of L.slice(0,60)){if(x.date!==last){h+=`<div class="dayhead">${esc(fdl(pd(x.date)))}</div>`;last=x.date}h+=row('petLog',x,(PLT[x.type]||['',''])[0]+' '+(PLT[x.type]||['','Eintrag'])[1]+(num(x.value)?' · '+String(x.value).replace('.',',')+(x.type==='gewicht'?' kg':' Min.'):''),esc(x.time||'')+' · '+esc(nm(x.by))+(x.text?' · '+esc(x.text):''),'',x.by)}
-  return tabs+card('Schnell eintragen',`<div class="acts" style="margin:0">${Object.entries(PLT).map(([k,[i,l]])=>`<button class="btn ghost sm" data-plq="${esc(p.id)}:${k}">${i} ${esc(l)}</button>`).join('')}</div>`)
+ const tabs=(S.pets.length>1?`<div class="seg">${S.pets.map(x=>`<button data-pt="${esc(x.id)}" class="${x.id===p.id?'on':''}">${esc(x.name)}</button>`).join('')}</div>`:'')+`<div class="seg"><button data-pts="s" class="${(sub.pt||'t')==='s'?'on':''}">Steckbrief</button><button data-pts="t" class="${(sub.pt||'t')==='t'?'on':''}">Tagebuch</button><button data-pts="m" class="${sub.pt==='m'?'on':''}">Futter & Mittel</button></div>`;
+ if(sub.pt==='m')return tabs+petItemsView(p);
+ if((sub.pt||'t')==='t'){const L=S.petLog.filter(x=>x.pet===p.id).sort((a,b)=>(String(b.date)+String(b.time)).localeCompare(String(a.date)+String(a.time))||(b.ts||0)-(a.ts||0)),w=L.filter(x=>x.type==='gewicht'&&num(x.value)).slice(0,10).reverse(),wm=Math.max(1,...w.map(x=>num(x.value)));
+  let last='',h='';for(const x of L.slice(0,60)){if(x.date!==last){h+=`<div class="dayhead">${esc(fdl(pd(x.date)))}</div>`;last=x.date}h+=row('petLog',x,plT(x)+(num(x.value)?' · '+String(x.value).replace('.',',')+(x.type==='gewicht'?' kg':' Min.'):''),esc(x.time||'')+' · '+esc(nm(x.by))+(x.text?' · '+esc(x.text):''),`<button class="x" data-pldel="${esc(x.id)}" aria-label="Eintrag löschen">×</button>`,x.by)}
+  return tabs+card('Schnell eintragen',`<div class="acts" style="margin:0">${Object.entries(PLT).map(([k,[i,l]])=>`<button class="btn ghost sm" data-plq="${esc(p.id)}:${k}">${i} ${esc(l)}</button>`).join('')}${(p.items||[]).filter(i=>i.art!=='futter').map(i=>`<button class="btn ghost sm" data-pitgive="${esc(i.id)}">${(PART[i.art]||['💊'])[0]} ${esc(i.name)}</button>`).join('')}</div>`)
   +(w.length?card('Gewicht',w.map(x=>`<div class="hb"><span>${esc(fd(x.date))}</span><div class="bar"><i style="width:${num(x.value)/wm*100}%"></i></div><b>${esc(String(x.value).replace('.',','))} kg</b></div>`).join('')):'')
-  +card('Tagebuch',h||empty('Noch keine Einträge.'))}
+  +card('Tagebuch',(h?'<p class="mute wxs" style="margin:0 0 6px">Antippen zum Ändern, × zum Löschen.</p>':'')+h||empty('Noch keine Einträge.'))}
  return tabs+`<div class="note">Speichert, sobald du ein Feld verlässt.</div>`+card(esc(p.name),`<div class="form"><label class="fld"><span>Name</span><input id="pf_name" data-pf="name" value="${esc(p.name||'')}"></label>${PETF.map(([k,l,t])=>`<label class="fld"><span>${esc(l)}</span>${t==='area'?`<textarea id="pf_${k}" data-pf="${k}" rows="3">${esc(p[k]||'')}</textarea>`:`<input id="pf_${k}" data-pf="${k}" type="${t||'text'}" value="${esc(p[k]||'')}">`}</label>`).join('')}<label class="chk"><input type="checkbox" id="pf_care" data-pfc="care"${p.care!==false?' checked':''}> Darf nicht allein bleiben (Warnung im Kalender)</label></div>
- <h3 style="margin-top:16px">Fotos & Dokumente (Impfpass, Versicherung)</h3><div class="ph">${phHTML(p.photos||[],true)}</div>${upBtns(true)}<div class="acts"><button class="btn ghost sm" data-delpet="${esc(p.id)}">Tier entfernen</button></div>`)
+ <h3 style="margin-top:16px">Fotos & Dokumente (Impfpass, Versicherung)</h3><div class="ph">${phHTML(p.photos||[],true)}</div>${upBtns(true)}${(p.photos||[]).length?'<div class="acts"><button class="btn sm" data-pitass>Fotos zuordnen</button></div><p class="mute wxs">Zum Beispiel zu einem Futter, einem Beruhigungsmittel oder den Dokumenten.</p>':''}<div class="acts"><button class="btn ghost sm" data-delpet="${esc(p.id)}">Tier entfernen</button></div>`)
  +`<button class="btn fab" data-new="pets">+ Tier</button>`};
 
 V.essen=()=>{
@@ -1122,19 +1163,20 @@ const SPEC={
  assets:()=>[{k:'title',l:'Was?',r:1},{k:'date',l:'Gekauft am',t:'date',half:1},{k:'price',l:'Preis in €',t:'num',half:1},{k:'contrib',l:'Wer hat wie viel bezahlt (€)',t:'pct',o:A(),unit:'€'},
   {k:'value',l:'Heutiger Wert in € (optional)',t:'num',half:1},{k:'warranty',l:'Garantie bis',t:'date',half:1},{k:'note',l:'Notiz',t:'area'}],
  pets:()=>[{k:'name',l:'Name',r:1},{k:'species',l:'Tierart',d:'Hund'},{k:'care',l:'Darf nicht allein bleiben (Warnung im Kalender)',t:'check',d:true}],
- petLog:()=>[{k:'pet',l:'Tier',t:'select',o:S.pets.map(p=>[p.id,p.name])},{k:'type',l:'Was?',t:'select',o:Object.entries(PLT).map(([k,[i,l]])=>[k,i+' '+l])},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},{k:'time',l:'Uhrzeit',t:'time',half:1,d:nowHM()},{k:'value',l:'Wert (kg bei Gewicht, Minuten bei Gassi)',t:'num'},{k:'text',l:'Notiz',t:'area'}],
+ petItems:()=>[{k:'name',l:'Name',r:1,ph:'So heißt es auf der Packung'},{k:'art',l:'Art',t:'select',o:Object.entries(PART).map(([k,[i,l]])=>[k,i+' '+l]),d:'futter'},{k:'dose',l:'Wie viel? (laut Packung oder Tierarzt)'},{k:'when',l:'Wann? (z. B. morgens, bei Gewitter)'},{k:'note',l:'Notiz (z. B. Abstand, worauf achten)',t:'area'}],
+ petLog:()=>[{k:'pet',l:'Tier',t:'select',o:S.pets.map(p=>[p.id,p.name])},{k:'type',l:'Was?',t:'select',o:[...Object.entries(PLT).map(([k,[i,l]])=>[k,i+' '+l]),...(formItem?.type==='mittel'?[['mittel',plT(formItem)]]:[])]},{k:'date',l:'Datum',t:'date',half:1,d:ymd(new Date())},{k:'time',l:'Uhrzeit',t:'time',half:1,d:nowHM()},{k:'value',l:'Wert (kg bei Gewicht, Minuten bei Gassi)',t:'num'},{k:'text',l:'Notiz',t:'area'}],
  meals:()=>[{k:'date',l:'Tag',t:'date',half:1,r:1,d:ymd(new Date())},{k:'slot',l:'Mahlzeit',t:'select',half:1,o:Object.entries(SLOT),d:'abend'},{k:'title',l:'Gericht',r:1},{k:'cook',l:'Wer kocht?',t:'select',o:[['','offen'],...ALLM(),['alle','Zusammen']]},{k:'ingredients',l:'Zutaten (mit Komma trennen)',t:'area'},{k:'note',l:'Rezept / Link / Notiz',t:'area'}],
  vorsorge:()=>[{k:'art',l:'Art',t:'select',o:Object.entries(VART).map(([k,v])=>[k,v[0]]),d:'grv'},{k:'title',l:'Anbieter / Bezeichnung',r:1},...PRIVF('vorsorge'),{k:'who',l:'Für wen?',t:'select',o:A(),d:me,ifnot:'priv'},
   {k:'beitrag',l:'Beitrag pro Monat in €',t:'num',half:1},{k:'wert',l:'Wert / Guthaben heute in €',t:'num',half:1,ifin:['art',VCAP]},{k:'rente',l:'Erwartete Rente pro Monat in € (laut letzter Mitteilung)',t:'num',ifin:['art',VRENTE]},
   {k:'summe',l:'Leistung in € (BU-Rente pro Monat bzw. Versicherungssumme)',t:'num',ifin:['art',['bu','rlv','unfall','pflege']]},{k:'asOf',l:'Stand vom',t:'date',half:1,d:ymd(new Date())},{k:'until',l:'Läuft bis',t:'date',half:1,ifin:['art',['bu','rlv','kvz','pflege','unfall']]},{k:'note',l:'Notiz',t:'area'}],
  docs:()=>[{k:'title',l:'Dokument',r:1},{k:'emerg',l:'📌 Notfall-Dokument (immer griffbereit, auch offline)',t:'check'},{k:'kind',l:'Bereich',t:'select',o:DOCK.map(k=>[k,k])},{k:'owner',l:'Gehört',t:'select',o:[['alle','Allen'],...ALLM(),...(mod('pets')?S.pets.map(p=>[p.id,p.name]):[])]},...BIZF(),{k:'expires',l:'Gültig bis / Garantie bis',t:'date',half:1},{k:'remind',l:'Erinnern (Tage vorher)',t:'num',half:1,d:30},{k:'note',l:'Notiz',t:'area'}]};
-const NEWT={lists:'Neue Liste',expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',meals:'Essen planen',docs:'Neues Dokument',vorsorge:'Neue Vorsorge'};
+const NEWT={lists:'Neue Liste',expenses:'Neue Ausgabe',income:'Neue Einzahlung',recurring:'Neuer Dauerauftrag',budgets:'Neuer Topf',events:'Neuer Termin',chores:'Neue Pflicht',goals:'Neues Ziel',contracts:'Neuer Vertrag',loans:'Neuer Kredit',accounts:'Neues Konto',vehicles:'Neues Fahrzeug',biz:'Neues Geschäft',assets:'Neue Anschaffung',pets:'Neues Tier',petLog:'Tagebuch-Eintrag',petItems:'Futter oder Mittel',meals:'Essen planen',docs:'Neues Dokument',vorsorge:'Neue Vorsorge'};
 const NOPH=['budgets','income','recurring','biz','pets','accounts'];
 function openForm(col,item,pre){
  formCol=col;formItem=item||null;formSpec=SPEC[col]();formPhotos=[...(item?.photos||[])];formPriv=!!item?._priv;const v={...(pre||{}),...(item||{})};if(item?._priv)v.priv=true;if(col==='expenses'&&num(v.amount)<0){v.amount=Math.abs(num(v.amount));v.refund=true}
  openSheet(`<h2>${item?'Bearbeiten':NEWT[col]}<button class="x" data-close aria-label="Schließen">×</button></h2>${col==='expenses'&&!item?`<label class="btn ghost sm" id="scanlab" style="margin-bottom:10px">📷 Bon auslesen <input type="file" accept="image/*" capture="environment" hidden data-scanform></label>`:''}<form class="form" id="frm">${formSpec.map(f=>field(f,v[f.k])).join('')}</form>
  ${!NOPH.includes(col)?`<div class="ph" id="fph">${phHTML(formPhotos,true)}</div>${upBtns(['contracts','docs','loans','assets','vehicles','vorsorge'].includes(col))}`:''}
- <div class="acts"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-close>Abbrechen</button></div>`);
+ <div class="acts"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-close>Abbrechen</button>${col==='petItems'&&item?`<button class="btn del" data-pitdel="${esc(item.id)}">Entfernen</button>`:''}</div>`);
  if(col==='expenses'){const dl=document.createElement('datalist');dl.id='dl_t';dl.innerHTML=recentExp().map(r=>`<option value="${esc(r.title)}">`).join('');$('#frm').append(dl)}
  applyIf();$('#frm').addEventListener('change',e=>{applyIf();if(e.target.id==='f_priv')formPriv=e.target.checked;
   if(e.target.id==='f_title'&&col==='expenses'){const r=recentExp().find(x=>x.title.toLowerCase()===e.target.value.trim().toLowerCase())||S.rules.find(x=>x.key===mKey(e.target.value));if(r)for(const k of['cat','for','veh','biz']){const el=document.getElementById('f_'+k);if(el&&!el.value&&r[k])el.value=r[k]}}});
@@ -1142,6 +1184,7 @@ function openForm(col,item,pre){
 async function saveForm(){
  const o=readForm(formSpec);
  for(const f of formSpec)if(f.r&&(o[f.k]===''||o[f.k]==null)&&!$(`#pan [data-k="${f.k}"]`)?.classList.contains('hide')){toast(`Bitte „${f.l}“ ausfüllen.`);document.getElementById('f_'+f.k)?.focus();return}
+ if(formCol==='petItems'){await pitSave(o);return}
  if(formCol==='events'&&o.d2&&o.d2<o.d1)o.d2=o.d1;
  if(formCol==='expenses'&&'amount' in o){const a=Math.abs(num(o.amount));o.amount=o.refund?-a:a;if(o.cats&&o.refund){const c={};for(const[k,x]of Object.entries(o.cats))c[k]=-Math.abs(num(x));o.cats=c}}
  if(o.biz&&S.biz.find(b=>b.id===o.biz)?._priv&&['expenses','income'].includes(formCol)){if(formCol==='expenses')o.priv=true;else{formCol='pincome';o.priv=true}}
@@ -1313,7 +1356,7 @@ function potPays(bu){const m=POTM||curMonth(),L=S.expenses.filter(e=>!e.settle&&
   <div class="iopts">${selO(pots.map(b=>[b.id,(b._x?(b._priv?'→ privat: 🔒 ':'→ gemeinsam: 👥 '):(b._priv?'🔒 ':''))+b.name]),bu.id,`data-pmv="${esc(e.id)}"`)}${selO([['','Ohne Bankkonto'],...accs.filter(a=>pv||!a._priv).map(a=>[a.id,(a._priv?'🔒 ':'')+a.title]),['+new','+ Neues Bankkonto (z. B. PayPal) …']],e.acc||'',`data-pacc="${esc(e.id)}"`)}${ca>0?`<button class="btn ghost sm" data-refund="${esc(e.id)}">↩ Geld zurück</button>`:''}${pv||bpMine(e,me)?bpBtn(e):''}</div></div>`}).join('')}
 function openDetail(col,id){
  const it=S[col].find(x=>x.id===id);if(!it)return;
- const title=col==='budgets'?it.name:col==='pets'?it.name:col==='expenses'&&it.settle?'Ausgleich':col==='petLog'?(PLT[it.type]||['','Eintrag']).join(' '):it.title;
+ const title=col==='budgets'?it.name:col==='pets'?it.name:col==='expenses'&&it.settle?'Ausgleich':col==='petLog'?plT(it):it.title;
  const inp=(id2,ph,btn,lab)=>`<span style="display:flex;gap:8px;width:100%"><input id="${id2}" inputmode="decimal" placeholder="${ph}" class="inl" style="flex:1"><button class="btn" ${btn}>${lab}</button></span>`;
  const extra=col==='chores'&&!it.closed?`<button class="btn" data-done="${esc(id)}">✓ Erledigt</button>`:col==='goals'&&it.kind==='geld'&&!it.done?inp('payin','Betrag in €','data-payin','Einzahlen'):col==='accounts'?inp('balin','Neuer Kontostand in €','data-balin','Aktualisieren'):col==='loans'?inp('restin','Aktuelle Restschuld in €','data-restin','Aktualisieren'):'';
  openSheet(`<h2>${it._priv?'🔒 ':''}${esc(title)}<button class="x" data-close aria-label="Schließen">×</button></h2>${facts(col,it)}
@@ -1424,14 +1467,14 @@ V.willkommen=()=>{const link=location.origin+location.pathname+'?repo='+encodeUR
 /* ================= Notfall: immer offline verfügbar ================= */
 let prefetching=false;
 async function prefetchImportant(){if(prefetching||!navigator.onLine)return;prefetching=true;let n=0;
- try{const list=[...S.docs.flatMap(d=>d.photos||[]),...S.pets.flatMap(p=>p.photos||[])];
+ try{const list=[...S.docs.flatMap(d=>d.photos||[]),...S.pets.flatMap(petPh)];
   for(const p of list){const sha=FILES[fpath(p.id)];if(!sha)continue;try{if(!(await idb.get('b:'+sha))){await blob(sha,true);n++}}catch{}}}finally{prefetching=false}
  if(n)idb.set('prefAt',Date.now()).catch(()=>{})}
 try{navigator.storage?.persist?.()}catch{}
 /* ================= Notfallmodus: eigene Seite (notfall.html), läuft ohne Internet und ohne Entsperren ================= */
 const NFS=()=>{try{return JSON.parse(localStorage.getItem('nf')||'null')||{}}catch{return {}}},nfPut=o=>{try{localStorage.setItem('nf',JSON.stringify({...NFS(),...o}));return true}catch{return false}};
 // Nur diese Angaben kommen (unverschlüsselt, nur auf diesem Gerät) in den Notfallmodus – erst nach ausdrücklichem Einschalten
-function nfPlan(){const n=H().nplan||{};return {treff:n.treff||'',zeit:n.zeit||'',kontakt:n.kontakt||'',places:(n.places||[]).map(x=>({n:x.n,adr:x.adr||'',la:x.la??null,lo:x.lo??null,home:!!x.home})),emerg:H().emerg||'',ppl:members().filter(m=>!m.left&&m.id!==me).map(m=>({n:m.name,tel:(n.tel||{})[m.id]||''})),pets:mod('pets')?S.pets.map(p=>({n:p.name,x:[p.vet&&'Tierarzt: '+p.vet,p.vetTel,p.meds&&'Medikamente: '+p.meds,p.chip&&'Chip: '+p.chip].filter(Boolean).join(' · ')})).filter(p=>p.x):[]}}
+function nfPlan(){const n=H().nplan||{};return {treff:n.treff||'',zeit:n.zeit||'',kontakt:n.kontakt||'',places:(n.places||[]).map(x=>({n:x.n,adr:x.adr||'',la:x.la??null,lo:x.lo??null,home:!!x.home})),emerg:H().emerg||'',ppl:members().filter(m=>!m.left&&m.id!==me).map(m=>({n:m.name,tel:(n.tel||{})[m.id]||''})),pets:mod('pets')?S.pets.map(p=>({n:p.name,x:[p.vet&&'Tierarzt: '+p.vet,p.vetTel,(p.meds||petMeds(p))&&'Medikamente: '+[p.meds,petMeds(p)].filter(Boolean).join(', '),p.chip&&'Chip: '+p.chip].filter(Boolean).join(' · ')})).filter(p=>p.x):[]}}
 // Entfernung (Luftlinie) und Himmelsrichtung von a nach b; a,b = {la,lo}
 function geoTo(a,b){const R=Math.PI/180,x=(b.lo-a.lo)*R,p=a.la*R,q=b.la*R,h=Math.sin((q-p)/2)**2+Math.cos(p)*Math.cos(q)*Math.sin(x/2)**2,km=12742*Math.asin(Math.min(1,Math.sqrt(h))),w=(Math.atan2(Math.sin(x)*Math.cos(q),Math.cos(p)*Math.sin(q)-Math.sin(p)*Math.cos(q)*Math.cos(x))/R+360)%360;
  return {km,dir:['Norden','Nordosten','Osten','Südosten','Süden','Südwesten','Westen','Nordwesten'][Math.round(w/45)%8]}}
@@ -1487,7 +1530,7 @@ function krisePrint(){let a=document.getElementById('printarea');if(!a){a=docume
  <h2>Absprachen</h2><p>Treffpunkt: ${np.treff?esc(np.treff):ln}</p><p>Uhrzeit: ${np.zeit?esc(np.zeit):ln}</p><p>Kontakt außerhalb: ${np.kontakt?esc(np.kontakt):ln}</p><p>Nachbarn mit Schlüssel: ${ln}</p>
  ${(np.places||[]).length?`<h2>Unsere Orte</h2>${np.places.map(x=>`<p><b>${esc(x.n)}</b>${x.adr?', '+esc(x.adr):''}${x.la!=null?' ('+x.la+', '+x.lo+')'+(ortHome()&&!x.home?'<br>von zu Hause: '+geoTxt(ortHome(),x):''):''}</p>`).join('')}`:''}
  ${ec?`<h2>Notfall-Infos</h2><p>${esc(ec).replace(/\n/g,'<br>')}</p>`:''}
- ${mod('pets')?S.pets.map(p=>`<h2>${esc(p.name)}</h2><p>Tierarzt: ${p.vet?esc(p.vet):ln}</p><p>Telefon: ${p.vetTel?esc(p.vetTel):ln}</p>${p.meds?`<p>Medikamente: ${esc(p.meds)}</p>`:''}<p>Springt ein: ${ln}</p>`).join(''):''}
+ ${mod('pets')?S.pets.map(p=>`<h2>${esc(p.name)}</h2><p>Tierarzt: ${p.vet?esc(p.vet):ln}</p><p>Telefon: ${p.vetTel?esc(p.vetTel):ln}</p>${p.meds||petMeds(p)?`<p>Medikamente: ${esc([p.meds,petMeds(p)].filter(Boolean).join(' · '))}</p>`:''}<p>Springt ein: ${ln}</p>`).join(''):''}
  <h2>Anbieter</h2>${S.contracts.filter(c=>!c._priv).slice(0,14).map(c=>`<p>${esc(c.title)}${c.provider?' ('+esc(c.provider)+')':''}, Telefon: ${ln}</p>`).join('')||`<p>Strom: ${ln}</p><p>Internet: ${ln}</p><p>Versicherung: ${ln}</p>`}`;
  window.print()}
 async function kriseVorrat(){const id=uid(),n=members().filter(m=>!m.left).length,L=['Trinkwasser '+n*20+' Liter','Haltbares Essen für 10 Tage','Brot, Nudeln, Reis (haltbar)','Konserven: Gemüse, Obst, Hülsenfrüchte',...(mod('pets')?S.pets.map(p=>p.name+': Futter für 10 Tage'):[]),'Batterien','Taschenlampe','Powerbank','Erste-Hilfe-Material','Hygieneartikel','Müllbeutel'];
@@ -1497,7 +1540,7 @@ V.notfall=()=>{const nd=S.docs.filter(d=>d.emerg),ec=H().emerg||'';
  +card('🆘 Notfall-Infos',`<div class="emerg">${ec?esc(ec).replace(/\n/g,'<br>'):'<span class="mute">Noch leer. Unter Mehr → Haushalt eintragen: Notfallkontakte, Hausarzt, Tierarzt, Versicherungsnummern, Allergien, Schlüssel bei Nachbarn …</span>'}</div><p class="mute" style="margin-bottom:0">Notruf 112 · Polizei 110 · Ärztlicher Bereitschaftsdienst 116 117</p>`)
  +kriseCard()
  +card('Notfall-Dokumente',nd.length?nd.map(x=>`<div class="row" data-open="docs:${esc(x.id)}"><span class="dot dw"></span><div class="t"><b>${esc(x.title)}</b><span>${esc(nm(x.owner)||'')}${x.expires?' · gültig bis '+esc(fd(x.expires)):''}</span></div></div><div class="ph" style="margin:0 0 8px 20px">${phHTML(x.photos||[])}</div>`).join(''):empty('Beim Dokument „📌 Notfall-Dokument“ anhaken – dann erscheint es hier.'))
- +(mod('pets')?S.pets.map(p=>card('🐾 '+esc(p.name),`<dl class="facts">${[['Tierarzt',p.vet],['Telefon',p.vetTel],['Notdienst',p.emergency],['Medikamente',p.meds],['Chip',p.chip],['Versicherung',p.ins]].filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')||'<dd class="mute">Steckbrief unter Haustiere ausfüllen.</dd>'}</dl>`)).join(''):'')};
+ +(mod('pets')?S.pets.map(p=>card('🐾 '+esc(p.name),`<dl class="facts">${[['Tierarzt',p.vet],['Telefon',p.vetTel],['Notdienst',p.emergency],['Medikamente',[p.meds,petMeds(p)].filter(Boolean).join(' · ')],['Chip',p.chip],['Versicherung',p.ins]].filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')||'<dd class="mute">Steckbrief unter Haustiere ausfüllen.</dd>'}</dl>`)).join(''):'')};
 
 /* ================= Trennung / Person verlässt den Haushalt ================= */
 let LV={id:null,decide:{},pet:{}};
@@ -1531,14 +1574,14 @@ async function leaveGo(){const p=memberById(LV.id);if(!p)return;const T=ymd(new 
  if(freezeKeys())ch.add('expenses');
  const hh={...S.hh,members:members().map(m=>m.id===p.id?{...m,left:T,share:0,care:false}:m)};DATA.meta.household={...hh,_u:Date.now(),_by:me};ch.add('meta');
  rebuild();for(const c of ch)await save(c);
- if($('#lv_pkg')?.checked){toast('Paket wird erstellt …');const files={};for(const x of[...go.docs,...go.pets])for(const ph of x.photos||[]){try{const sha=FILES[fpath(ph.id)];if(!sha)continue;const pl=await dec(await blob(sha,true),(ph.k?'pfiles/':'files/')+ph.id,ph.k?PKEY:KEY);files[ph.id]={type:ph.type||'image/jpeg',t:ph.t,b64:b64(pl)}}catch{}}
+ if($('#lv_pkg')?.checked){toast('Paket wird erstellt …');const files={};for(const x of[...go.docs,...go.pets])for(const ph of x.items?petPh(x):x.photos||[]){try{const sha=FILES[fpath(ph.id)];if(!sha)continue;const pl=await dec(await blob(sha,true),(ph.k?'pfiles/':'files/')+ph.id,ph.k?PKEY:KEY);files[ph.id]={type:ph.type||'image/jpeg',t:ph.t,b64:b64(pl)}}catch{}}
   await offerExport('zuhause-paket-'+ymd(new Date())+'.json',{type:'zuhause-paket',v:1,person:p.name,date:T,items:go,petLog:S.petLog.filter(l=>go.pets.some(t=>t.id===l.pet)),files},'Paket für '+p.name,p.name)}
  toast(p.name+' ist ausgetragen. Jetzt Zugang beenden (Schritt 6).');LV.done=true;render()}
 async function importPaket(d){let n=0;const map={},ch=new Set();
  const reup=async ph=>{const f=d.files?.[ph.id];if(!f)return null;const id=uid(),bytes=await enc(unb64(f.b64),'files/'+id);try{const r=await putFile(fpath(id),bytes,'');FILES[fpath(id)]=r.content.sha}catch{await idb.set('up:'+id,{path:fpath(id),bytes});const q=(await idb.get('upq'))||[];q.push(id);await idb.set('upq',q)}return{id,t:f.t,type:f.type}};
  for(const c of['pets','contracts','loans','recurring','accounts','vehicles','docs']){for(const x of d.items?.[c]||[]){const id=uid();map[x.id]=id;const v={...x};delete v.id;delete v.left;delete v._priv;v.paused=false;
   if(['payer','paidBy','owner'].some(k=>v[k]&&!memberById(v[k])))for(const k of['payer','paidBy','owner'])if(v[k]&&!memberById(v[k]))v[k]=me;if(c==='docs'&&map[x.owner])v.owner=map[x.owner];if(c==='pets')v.care=true;
-  v.photos=(await Promise.all((x.photos||[]).map(reup))).filter(Boolean);n+=bulk(c,[[id,v]]);ch.add(c)}}
+  v.photos=(await Promise.all((x.photos||[]).map(reup))).filter(Boolean);if(c==='pets'&&x.items)v.items=await Promise.all(x.items.map(async i=>({...i,photos:(await Promise.all((i.photos||[]).map(reup))).filter(Boolean)})));n+=bulk(c,[[id,v]]);ch.add(c)}}
  for(const l of d.petLog||[]){if(!map[l.pet])continue;const v={...l,pet:map[l.pet],by:me};delete v.id;bulk('petLog',[[uid(),v]]);ch.add('petLog')}
  rebuild();for(const c of ch)await save(c);toast(n+' Einträge aus dem Paket übernommen');location.hash='mehr'}
 /* ================= Chat mit @-Erwähnungen ================= */
@@ -2186,7 +2229,17 @@ document.addEventListener('click',async e=>{
  if('impcancel' in d){IMP=null;render();return}
  if('impgo' in d){t.disabled=true;try{await impGo()}finally{t.disabled=false}return}
  if('qclose' in d)closeSheet();
- if('plq' in d){const[pid,ty]=d.plq.split(':');if(ty==='gassi'||ty==='futter'){const wh=(S.pets.find(x=>x.id===pid)?.name||'Tier')+': '+(PLT[ty]||['',''])[1]+' um '+nowHM()+' eingetragen';if('qclose' in d){sub.pet=pid;sub.pt='t';if(view==='tiere')render();else location.hash='tiere'}toast(wh);await put('petLog',uid(),{pet:pid,type:ty,date:ymd(new Date()),time:nowHM(),by:me,ts:Date.now()})}else openForm('petLog',null,{pet:pid,type:ty});return}
+ if('plq' in d){const[pid,ty]=d.plq.split(':');if(ty==='gassi'||ty==='futter'){const q='qclose' in d;if(q){sub.pet=pid;sub.pt='t';if(view==='tiere'){closeSheet();render()}else location.hash='tiere'}if(q)setTimeout(()=>plQuick({pet:pid,type:ty}),80);else await plQuick({pet:pid,type:ty})}else openForm('petLog',null,{pet:pid,type:ty});return}
+ if('pldel' in d){await plDel(d.pldel);return}
+ if('plyes' in d){const v=PLV;closeSheet();if(v)await plAdd(v);return}
+ if('pitass' in d){pitAssign();return}
+ if('pass' in d){const k=d.pass;PAS.sel.has(k)?PAS.sel.delete(k):PAS.sel.add(k);t.classList.toggle('on',PAS.sel.has(k));return}
+ if('passave' in d){await pasSave();return}
+ if('pitnew' in d){pitForm();return}
+ if('pitedit' in d){pitForm((petCur()?.items||[]).find(x=>x.id===d.pitedit));return}
+ if('pitdel' in d){await pitDel(d.pitdel);return}
+ if('pitgive' in d){const p=petCur(),i=(p?.items||[]).find(x=>x.id===d.pitgive);if(i)await plQuick({pet:p.id,type:'mittel',item:i.id,iname:i.name,art:i.art});return}
+ if('pitshop' in d){const i=(petCur()?.items||[]).find(x=>x.id===d.pitshop);if(!i)return;if(S.shopping.some(s=>!s.done&&inMain(s)&&s.title.toLowerCase()===i.name.toLowerCase())){toast(i.name+' steht schon auf der Einkaufsliste');return}const id=uid();toastA(i.name+' steht auf der Einkaufsliste','Rückgängig',()=>del('shopping',id));await put('shopping',id,{title:i.name,by:me,done:false});return}
  if('delpet' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Sicher? Nochmal tippen';return}await del('pets',d.delpet);sub.pet=null;return}
  if('wk' in d){sub.week+= +d.wk;render();return}
  if('meal' in d){openForm('meals',null,{date:d.meal});return}
@@ -2247,6 +2300,7 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-pushpref]')){const P=S.hh.push||{},pr={...(P.prefs||{})};pr[me]={...(pr[me]||{}),[el.dataset.pushpref]:el.checked};await put('meta','household',{...S.hh,push:{...P,prefs:pr}});return}
  if(el.matches('[data-nfready]')){localStorage.setItem('nfready',el.checked?'1':'0');nfSig='';if(el.checked)nfSync();else nfPut({plan:null});toast(el.checked?'Bereit für den Notfallmodus':'Angaben aus dem Notfallmodus gelöscht');return}
  if(el.matches('[data-np]')){const n={...(H().nplan||{})},k=el.dataset.np,v=el.value.trim();if(k.startsWith('tel:'))n.tel={...(n.tel||{}),[k.slice(4)]:v};else n[k]=v;await put('meta','household',{...S.hh,nplan:n});nfSync();toast('Gespeichert');return}
+ if(el.id==='pas_i'){$('#pas_n').style.display=el.value?'none':'';return}
  if(el.matches('[data-offl]')){lsS('offl',el.checked?'1':'0');return}
  if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}
 });
