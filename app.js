@@ -215,7 +215,7 @@ function readForm(spec){const o={};for(const f of spec){const e=document.getElem
 function applyIf(){for(const f of formSpec||[]){const w=$(`#pan [data-k="${f.k}"]`);if(!w)continue;let show=true;
  if(f.if){const e=document.getElementById('f_'+f.if[0]);show=!!e&&(e.type==='checkbox'?(e.checked?'on':'')===f.if[1]:e.value===f.if[1])}if(f.ifin){const e=document.getElementById('f_'+f.ifin[0]);show=!!e&&f.ifin[1].includes(e.value)}if(f.ifn){const e=document.getElementById('f_'+f.ifn[0]);if(e&&e.value===f.ifn[1])show=false}if(f.ifnot){const e=document.getElementById('f_'+f.ifnot);show=!(e&&e.checked)}if(f.ifnot2){const e=document.getElementById('f_'+f.ifnot2);if(e&&e.checked)show=false}w.classList.toggle('hide',!show)}}
 function openSheet(html){$('#pan').innerHTML=html;{const h=$('#pan h2'),x=h?.querySelector('.x');if(h&&x&&$('#pan input:not([type=checkbox]):not([type=file]):not(.secret),#pan textarea')&&!h.querySelector('[data-mic]')){const b=document.createElement('button');b.type='button';b.className='x mic';b.dataset.mic='1';b.setAttribute('aria-label','Sprechen');b.textContent='🎤';h.insertBefore(b,x)}}$('#sheet').classList.remove('hide');document.body.style.overflow='hidden'}
-function closeSheet(){scStop();scAsk='';$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
+function closeSheet(){scStop();scAsk='';invEnd();$('#sheet').classList.add('hide');$('#pan').innerHTML='';document.body.style.overflow='';detail=null;formSpec=null;afterSave=null;cmPhotos=[];formExtra=null;if(pending)render()}
 
 /* ================= Haushalt: Mitglieder, Module, Anteile ================= */
 let view='start',sub={geld:'aus',pfl:'p',month:null,past:false,pet:null,pt:'t',week:0,biz:null},pending=false,detail=null,formPhotos=[],formSpec=null,formCol=null,formItem=null,formPriv=false,afterSave=null,cmPhotos=[],newMode=false;
@@ -566,7 +566,7 @@ V.pflichten=()=>{
  +(dn.length?card('Erledigt (einmalig)',dn.slice(-10).reverse().map(c=>row('chores',c,c.title,'erledigt '+esc(fd(c.last))+' von '+esc(nm(c.lastBy)),'',c.lastBy)).join('')):'')+`<button class="btn fab" data-new="chores">+ Pflicht</button>`};
 
 V.mehr=()=>{const it=(go,t,s)=>`<div class="row" data-go="${go}"><span class="dot" style="opacity:0"></span><div class="t"><b>${t}</b><span>${s}</span></div>›</div>`;
- return pushCard()+card('Mehr',it('listen','📝 Listen','Checklisten (z. B. vor dem Urlaub) und Einkaufslisten für später')+it('privat','🔒 Mein Bereich','Konto, eigene Ausgaben, Anteil am Haushalt – nur für dich')+it('importe','Import-Verlauf & Doppelte','Was wurde wohin übernommen? Rückgängig, Doppelte prüfen')+it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
+ return pushCard()+card('Mehr','<div class="row" data-inv><span class="dot" style="opacity:0"></span><div class="t"><b>📲 Handy verbinden</b><span>Jemanden einladen oder dein neues Handy, per QR-Code</span></div>›</div>'+it('listen','📝 Listen','Checklisten (z. B. vor dem Urlaub) und Einkaufslisten für später')+it('privat','🔒 Mein Bereich','Konto, eigene Ausgaben, Anteil am Haushalt – nur für dich')+it('importe','Import-Verlauf & Doppelte','Was wurde wohin übernommen? Rückgängig, Doppelte prüfen')+it('vertraege','Verträge',`${S.contracts.length} · ${money(S.contracts.filter(c=>!c.biz).reduce((s,c)=>s+monthly(c),0))} im Monat`)
  +(mod('loans')?it('kredite','Kredite & Abzahlungen',`${S.loans.length} · Restschuld ${money(S.loans.filter(l=>!l._priv).reduce((s,l)=>s+loanState(l).rest,0))}`):'')
  +(mod('accounts')?it('konten','Konten',`${S.accounts.length} Konten`):'')
  +(mod('assets')?it('anschaffungen','Gemeinsame Anschaffungen',`${S.assets.length} Dinge`):'')
@@ -918,7 +918,7 @@ V.haushalt=()=>{const ms=members(),wk=true;
   <select class="inl" data-mf="kind" aria-label="Rolle"><option value="adult"${m.kind!=='child'?' selected':''}>Erwachsen</option><option value="child"${m.kind==='child'?' selected':''}>Kind</option></select>
   ${m.kind==='child'?`<label class="chip"><input type="checkbox" data-mf="care"${m.care!==false?' checked':''}> braucht Betreuung</label>`:`<label class="mini">Anteil %<input class="inl" data-mf="share" inputmode="decimal" value="${esc(m.share??'')}"></label><label class="mini">Rücklage €/Mon.<input class="inl" data-mf="dep" inputmode="decimal" value="${esc(m.dep??'')}"></label><label class="mini">PayPal.me-Name<input class="inl" data-mf="paypal" autocomplete="off" placeholder="optional" value="${esc(m.paypal??'')}"></label><label class="mini">Kalender-Nr.<select class="inl" data-mf="ics"><option value="">–</option>${[1,2,3,4,5,6].map(i=>`<option${String(m.ics)===String(i)?' selected':''}>${i}</option>`).join('')}</select></label>`}
   ${m.id!==me?`<button class="x" data-rmm="${esc(m.id)}" aria-label="Entfernen">×</button>`:''}</div>`).join('')}
- <div class="acts"><button class="btn ghost sm" data-addm="adult">+ Erwachsene Person</button><button class="btn ghost sm" data-addm="child">+ Kind</button>${mod('pets')?'<button class="btn ghost sm" data-new="pets">+ Tier</button>':''}</div>
+ <div class="acts"><button class="btn sm" data-inv>📲 Handy verbinden</button><button class="btn ghost sm" data-addm="adult">+ Erwachsene Person</button><button class="btn ghost sm" data-addm="child">+ Kind</button>${mod('pets')?'<button class="btn ghost sm" data-new="pets">+ Tier</button>':''}</div>
  ${ms.some(m=>m.left)?`<p class="mute">Ausgezogen: ${ms.filter(m=>m.left).map(m=>esc(m.name)+' ('+esc(fd(m.left))+')').join(', ')}</p>`:''}
  <p>Auf diesem Gerät bist du <b>${esc(nm(me))}</b>. <button class="btn ghost sm" data-whoami>Ändern</button></p>
  <div class="acts"><a class="btn ghost sm" href="#trennung">Jemand zieht aus / Trennung …</a></div>`)
@@ -985,7 +985,7 @@ async function connect(probe){
    const r=await putFile('salt.json',te.encode(JSON.stringify({v:2,kdf:'argon2id',m:ARGON.m,t:ARGON.t,p:ARGON.p,cipher:'AES-256-GCM',salt:b64(salt),check:b64(await enc(te.encode('zuhause-ok'),'check'))},null,1)));CFG.saltSha=r.content.sha}
  }catch(e){KEY=MAC=null;RAW=null;CFG=null;return msg(e.message==='argon2'?'Verschlüsselungsmodul fehlt – Seite neu laden.':'Einrichtung fehlgeschlagen. Hat der Schlüssel Schreibrechte (Contents: Read and write)?')}
  newMode=false;GENPW=!$('#cn_pw').classList.contains('secret')?pass:null;await saveCfg();phase='lockset';render()}
-function lockHTML(){return (GENPW?`<div class="card"><h2>Haushalts-Passwort notiert?</h2><p>Ohne dieses Passwort sind eure Daten nicht mehr lesbar. Jetzt in den Passwort-Manager übernehmen:</p><p><code style="font-size:17px;user-select:all">${esc(GENPW)}</code></p><button class="btn ghost sm" data-pwdone="1">Notiert</button></div>`:'')+`<div class="card"><h2>Dieses Gerät sperren</h2>
+function lockHTML(){return (GENPW?`<div class="card"><h2>Haushalts-Passwort notiert?</h2><p>Ohne dieses Passwort sind eure Daten nicht mehr lesbar. Jetzt in den Passwort-Manager übernehmen:</p><p><code style="font-size:17px;user-select:all">${esc(GENPW)}</code></p><button class="btn ghost sm" data-pwdone="1">Notiert</button></div>`:'')+`<div class="card"><h2>${INVN?'Hallo '+esc(INVN)+'! Nur noch eins':'Dieses Gerät sperren'}</h2>
  <p>Wie soll die App auf diesem Handy geöffnet werden? Der Schlüssel zu euren Daten liegt dann nur verschlüsselt auf dem Gerät.</p>
  <div class="acts"><button class="btn" data-lock="prf" id="lk_prf">Face ID / Fingerabdruck</button></div>
  <p class="mute" id="lk_prfno"></p>
@@ -1004,7 +1004,7 @@ async function doLock(mode){const msg=t=>{$('#lk_msg').textContent=t};
    msg('Sichere …');const salt=crypto.getRandomValues(new Uint8Array(16));const w=await crypto.subtle.importKey('raw',await argon(p,salt,32),'AES-GCM',false,['encrypt','decrypt']);await seal('pin',w,{pinSalt:salt})}
   else await seal('plain')}
  catch(e){return msg(mode==='prf'?'Face ID / Fingerabdruck geht auf diesem Gerät bzw. in diesem Browser nicht. Bitte PIN verwenden.':'Das hat nicht geklappt. Bitte erneut versuchen.')}
- phase='app';DATA={};SHA={};await sync();startPolling();location.hash='start';route()}
+ phase='app';DATA={};SHA={};await sync();startPolling();location.hash='start';route();if(INVN)setTimeout(()=>{if(S.hh&&memberById(me))invDone();INVN=''},400)}
 async function doUnlock(mode){const msg=t=>{const e=$('#ul_msg');if(e)e.textContent=t};
  try{if(mode==='prf')await openVault(await prfSecret(VAULT.credId,VAULT.prfSalt));
   else{const p=$('#ul_pin').value;msg('Prüfe …');await openVault(await crypto.subtle.importKey('raw',await argon(p,VAULT.pinSalt,32),'AES-GCM',false,['encrypt','decrypt']))}}
@@ -1331,12 +1331,65 @@ async function completeChore(id){const c=S.chores.find(x=>x.id===id);if(!c)retur
  toast(+c.every>0?'Erledigt – nächstes Mal '+fd(n.due):'Erledigt');await put('chores',id,n)}
 
 /* ================= Einrichtungs-Guide ================= */
+/* ---- Einladung per QR-Code: Code 1 ist nur die Web-Adresse, Code 2 enthält den Zugang.
+   Zwei Codes, weil Safari und das Symbol auf dem Home-Bildschirm getrennte Speicher haben und der Zugang so nie in einer Web-Adresse (Verlauf!) steht.
+   Code 2 entsteht nur auf dem Bildschirm, nach Face ID / PIN / Passwort, und verschwindet nach zwei Minuten. ---- */
+let INV=null,INVN='',INVT=null,INSTP=null,qcCam=null;const INVQ=location.hash==='#einladung';
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();INSTP=e;if(!KEY&&phase==='app')render()});
+const ldJs=(src,ok)=>ok()?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('script'));document.head.append(s)});
+const qrStop=()=>{qcCam?.getTracks().forEach(t=>t.stop());qcCam=null};
+function invEnd(){clearInterval(INVT);INVT=null;INV=null;qrStop()}
+async function qrDraw(box,txt){await ldJs('vendor/qrcode.min.js',()=>!!window.qrcode);const q=qrcode(0,'M');q.addData(txt,'Byte');q.make();const n=q.getModuleCount(),z=6,m=4,cv=document.createElement('canvas');cv.width=cv.height=(n+2*m)*z;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.fillStyle='#000';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))x.fillRect((c+m)*z,(r+m)*z,z,z);if(box.isConnected)box.replaceChildren(cv)}
+const invHead=(t,s)=>`<h2>${t}<button class="x" data-close aria-label="Schließen">×</button></h2>${s?`<p class="mute" style="margin-top:0">Schritt ${s} von 2</p>`:''}`;
+function invStart(){const o=members().filter(m=>!m.left&&m.id!==me);openSheet(invHead('Handy verbinden')+`<p>Halte das andere Handy bereit. Du zeigst zwei QR-Codes, mehr ist nicht zu tun.</p><p><b>Wessen Handy?</b></p><div class="acts">${o.map(m=>`<button class="btn" data-invp="${esc(m.id)}">${esc(m.name)}</button>`).join('')}<button class="btn ghost" data-invp="${esc(me)}">Mein neues Handy</button></div><p class="mute wxs">Fehlt jemand? Erst unter Haushalt hinzufügen.</p>`)}
+function inv1(id){const m=memberById(id);if(!m)return;openSheet(invHead('App laden',1)+`<div class="qrb" id="inv_q"></div><ol class="steps"><li>Auf dem anderen Handy die <b>Kamera</b> öffnen und den Code scannen.</li><li>Die Seite zeigt, wie die App auf den <b>Home-Bildschirm</b> kommt.</li><li>Die App über das <b>neue Symbol</b> öffnen und „Einladung scannen“ antippen.</li></ol><div class="acts"><button class="btn" data-inv2>Weiter: Zugang zeigen</button></div>`);
+ INV={id:m.id,name:m.name};qrDraw($('#inv_q'),location.origin+location.pathname+'#einladung').catch(()=>{const b=$('#inv_q');if(b)b.textContent=location.origin+location.pathname})}
+function inv2(){const m=VAULT?.mode,i=INV;if(!i)return;openSheet(invHead('Kurz bestätigen',2)+`<p>Der nächste Code öffnet eure gemeinsamen Daten. Deshalb fragt die App noch einmal nach.</p><form id="invf" class="form">${m==='prf'?'':`<label class="fld"><span>${m==='pin'?'Deine PIN':'Haushalts-Passwort'}</span><input id="inv_s" class="inl secret" type="text"${m==='pin'?' inputmode="numeric"':''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`}<div class="acts"><button class="btn" id="inv_go">${m==='prf'?'Mit Face ID / Fingerabdruck bestätigen':'Bestätigen'}</button></div></form><p id="inv_m" style="color:var(--coral);font-weight:600" role="status"></p>`);INV=i;$('#inv_s')?.focus()}
+// Haushaltsschlüssel nur nach erneuter Bestätigung aus dem Tresor holen
+async function invRaw(say){const m=VAULT.mode;if(m==='plain'){const p=$('#inv_s').value;if(!p){say('Bitte das Haushalts-Passwort eingeben.');return null}say('Prüfe …');const sh=FILES['salt.json'];if(!sh)throw new Error('netz');const j=JSON.parse(td.decode(await blob(sh))),raw=await argon(p,unb64(j.salt),64,{m:j.m,t:j.t,p:j.p});
+  try{const k=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-GCM',false,['decrypt']);if(td.decode(await dec(unb64(j.check),'check',k))!=='zuhause-ok')throw 0}catch{raw.fill(0);say('Falsches Haushalts-Passwort.');return null}return raw}
+ let w;if(m==='prf')w=await prfSecret(VAULT.credId,VAULT.prfSalt);else{say('Prüfe …');w=await crypto.subtle.importKey('raw',await argon($('#inv_s').value,VAULT.pinSalt,32),'AES-GCM',false,['decrypt'])}
+ try{const r=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:VAULT.iv,additionalData:te.encode('vault')},w,VAULT.ct));if(VAULT.fails){VAULT.fails=0;await idb.set('vault',VAULT)}return r}
+ catch{if(m==='pin'){VAULT.fails=(VAULT.fails||0)+1;if(VAULT.fails>=10){await idb.clear();location.reload();return null}await idb.set('vault',VAULT);say(`Falsche PIN. Noch ${10-VAULT.fails} Versuche, dann wird dieses Gerät zurückgesetzt.`)}else say('Nicht bestätigt.');return null}}
+async function invGo(){const i=INV,b=$('#inv_go'),say=t=>{const e=$('#inv_m');if(e)e.textContent=t};if(!i||b.disabled)return;b.disabled=true;let raw=null;
+ try{raw=await invRaw(say)}catch(e){say(e.message==='netz'?'Dafür brauchst du kurz Internet.':'Nicht bestätigt. Bitte nochmal.')}
+ if(!raw||INV!==i||!$('#invf')){raw?.fill(0);if(b.isConnected)b.disabled=false;return}
+ const S0=120,end=Date.now()+S0*1e3,txt='ZHI1'+JSON.stringify({r:CFG.repo,t:CFG.token,k:b64(raw),m:i.id,n:i.name,x:Date.now()+10*60e3}).replace(/[\u0080-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));raw.fill(0);
+ openSheet(invHead('Einladung scannen',2)+`<div class="qrb" id="inv_q"></div><p>Auf dem anderen Handy in der App <b>„Einladung scannen“</b> antippen und auf diesen Code halten.</p><div class="note">Nicht fotografieren und nicht verschicken. Wer diesen Code hat, kommt an eure gemeinsamen Daten. Er verschwindet in <b id="inv_c">${S0}</b> Sekunden.</div><div class="acts"><button class="btn" data-close>Fertig</button></div>`);
+ INV=i;INVT=setInterval(()=>{const r=Math.ceil((end-Date.now())/1e3),e=$('#inv_c');if(r<=0||!e){if(e){closeSheet();toast('Der Code ist ausgeblendet. Bei Bedarf einfach neu zeigen.')}else invEnd();return}e.textContent=r},500);
+ qrDraw($('#inv_q'),txt).catch(()=>{const q=$('#inv_q');if(q)q.textContent='Der Code konnte nicht erzeugt werden.'})}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&INVT)closeSheet()});
+/* Auf dem neuen Handy */
+function invScan(){openSheet(invHead('Einladung scannen')+`<div id="qc_v" class="scv"><p>Kamera startet …</p></div><p id="qc_m" role="status" style="font-weight:600">Halte die Kamera auf den zweiten Code.</p>`);qcRun()}
+async function qcRun(){const box=$('#qc_v'),v=document.createElement('video'),say=t=>{const e=$('#qc_m');if(e)e.textContent=t};v.muted=true;v.setAttribute('playsinline','');let cam;
+ try{await ldJs('vendor/jsqr.min.js',()=>!!window.jsQR);cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}}});if(!box.isConnected){cam.getTracks().forEach(t=>t.stop());return}qrStop();qcCam=cam;v.srcObject=cam;await v.play();box.replaceChildren(v)}
+ catch{if(box.isConnected){box.innerHTML='<p>Keine Kamera verfügbar oder nicht erlaubt.</p>';say('Bitte der App den Zugriff auf die Kamera erlauben und nochmal versuchen.')}return}
+ const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});let busy=false,last='';
+ const loop=async()=>{if(qcCam!==cam)return;if(!box.isConnected){qrStop();return}
+  if(v.videoWidth&&!busy){const w=Math.min(900,v.videoWidth);c.width=w;c.height=Math.round(w*v.videoHeight/v.videoWidth);x.drawImage(v,0,0,c.width,c.height);const t=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'dontInvert'})?.data||'';
+   if(t&&t!==last){last=t;if(t.startsWith('ZHI1')){busy=true;const e=await invJoin(t,say);if(!e)return;say(e);busy=false;setTimeout(()=>{last=''},4000)}else say(/^https?:/.test(t)?'Das ist der erste Code. Tipp auf dem anderen Handy auf „Weiter: Zugang zeigen“.':'Das ist keine Einladung.')}}
+  setTimeout(loop,100)};loop()}
+async function invJoin(t,say){let j;try{j=JSON.parse(t.slice(4))}catch{return 'Der Code war unvollständig. Bitte nochmal.'}
+ let raw;try{raw=unb64(j.k)}catch{raw=null}if(!raw||raw.length!==64||!/^[\w.-]+\/[\w.-]+$/.test(j.r||'')||!/^github_pat_/.test(j.t||''))return 'Das ist keine gültige Einladung.';
+ if(!(j.x>Date.now()))return 'Dieser Code ist abgelaufen. Bitte neu zeigen lassen.';if(KEY)return 'Dieses Handy ist schon verbunden.';
+ navigator.vibrate?.(60);say('Verbinde …');const undo=m=>{KEY=MAC=null;RAW=null;CFG=null;raw.fill(0);return m};CFG={repo:j.r,token:j.t};
+ try{const info=await gh('');if(!info.private)return undo('Dieses Repo ist öffentlich. Eure Daten gehören nur in ein privates Repo.');BR=info.default_branch||'main';CFG.branch=BR;
+  const sh=(await gh('/git/trees/'+BR+'?recursive=1')).tree.find(x=>x.path==='salt.json')?.sha;if(!sh)return undo('In diesem Repo gibt es noch keinen Haushalt.');const s=JSON.parse(td.decode(await blob(sh)));await useRaw(raw);
+  try{if(td.decode(await dec(unb64(s.check),'check'))!=='zuhause-ok')throw 0}catch{return undo('Der Schlüssel passt nicht mehr. Bitte einen neuen Code zeigen lassen.')}CFG.saltSha=sh}
+ catch(e){return undo(e.status===401?'Der Zugangsschlüssel ist abgelaufen.':e.status?'Kein Zugriff auf eure Daten.':'Keine Verbindung. Bitte Internet prüfen.')}
+ RAW=raw;me=CFG.me=String(j.m||'')||null;INVN=String(j.n||'').slice(0,40);lsSet('zz_repo',CFG.repo);await saveCfg();closeSheet();phase='lockset';render();scrollTo(0,0);return ''}
+const invInst=()=>card('📲 App auf den Home-Bildschirm',kIOS?`<p>Zwei Handgriffe, dann geht es in der App weiter:</p><ol class="steps"><li>Auf <b>Teilen</b> tippen (Quadrat mit Pfeil nach oben, je nach iPhone erst auf „…“).</li><li><b>„Zum Home-Bildschirm“</b> wählen, dann „Hinzufügen“.</li><li>Safari schließen und die App über das <b>neue Symbol</b> öffnen. Dort „Einladung scannen“ antippen.</li></ol><p class="mute" style="margin:0">Bitte nicht hier im Browser verbinden: Das iPhone trennt Browser und App, du müsstest es dann zweimal machen.</p>`
+ :`<p>${INSTP?'Installiere die App, dann hast du sie als Symbol auf dem Handy:':'Im Browser-Menü (⋮) auf „App installieren“ oder „Zum Startbildschirm“ tippen.'}</p>${INSTP?'<div class="acts"><button class="btn" data-instp>App installieren</button></div>':''}<p class="mute" style="margin:0">Öffne sie danach über das neue Symbol und tipp auf „Einladung scannen“.</p>`);
+const invBtn=()=>`<button class="obopt hot" data-invscan><b>📷 Einladung scannen</b><span>Jemand aus deinem Haushalt zeigt dir einen QR-Code. Alles andere geht von selbst.</span></button>`;
+function invDone(){const n=INVN;INVN='';const pu=pushCan()&&!!S.hh?.push?.pub;openSheet(invHead(`Hallo ${esc(n)}, fertig!`)+`<p>Dieses Handy ist verbunden. Alles Gemeinsame ist schon da.</p><p><b>Diese Dinge kann nur dieses Handy selbst einschalten:</b></p><div class="obopts">${pu?'<button class="obopt" data-invpush><b>🔔 Benachrichtigungen</b><span>Termine, Aufgaben und Nachrichten.</span></button>':''}<a class="obopt" href="#privat"><b>🔒 Dein eigener Bereich</b><span>Eigene Konten und Ausgaben mit deinem eigenen Passwort. Die anderen sehen davon nichts.</span></a><a class="obopt" href="#notfall"><b>🚨 Notfallmodus vorbereiten</b><span>Damit Treffpunkt und Nummern auch ohne Netz da sind.</span></a></div><div class="acts"><button class="btn ghost" data-close>Später</button></div>`)}
+
 let OB={mode:null,step:0};
 const obRepo=()=>new URLSearchParams(location.search).get('repo')||'';
 function obHTML(){const q=obRepo();
+ if(!OB.mode&&INVQ&&!standalone())return invInst()+(kIOS?'':card('Schon installiert oder lieber im Browser?',`<div class="obopts">${invBtn()}</div>`));
  if(!OB.mode)return card('Willkommen bei Zuhause',`<p>Eure gemeinsame, verschlüsselte Haushalts-App. Was möchtest du tun?</p>
-  <div class="obopts"><button class="obopt" data-ob="new"><b>🏡 Neuen Haushalt gründen</b><span>Du bist die erste Person. Dauert ca. 10 Minuten, einmalig.</span></button>
-  <button class="obopt" data-ob="join"><b>🤝 Einem Haushalt beitreten</b><span>Jemand hat dich eingeladen. Du brauchst Zugangsschlüssel und Haushalts-Passwort von dieser Person.</span></button>
+  <div class="obopts">${invBtn()}<button class="obopt" data-ob="new"><b>🏡 Neuen Haushalt gründen</b><span>Du bist die erste Person. Dauert ca. 10 Minuten, einmalig.</span></button>
+  <button class="obopt" data-ob="join"><b>🤝 Beitreten ohne QR-Code</b><span>Wenn ihr nicht am selben Ort seid. Du brauchst Zugangsschlüssel und Haushalts-Passwort.</span></button>
   <button class="obopt" data-ob="again"><b>📱 App neu installiert / neues Handy</b><span>Du warst schon dabei. Deine Daten sind noch da – nur dieses Gerät wird neu verbunden.</span></button></div>
   ${q?`<p class="mute">Einladung erkannt für <b>${esc(q)}</b>.</p>`:''}`);
  const dots=n=>`<div class="obdots">${[...Array(n)].map((_,i)=>`<i class="${i<=OB.step?'on':''}"></i>`).join('')}</div>`,back=`<button class="btn ghost sm" data-obback>‹ Zurück</button>`;
@@ -1361,7 +1414,7 @@ function obHTML(){const q=obRepo();
  <p id="cn_msg" style="color:var(--coral);font-weight:600"></p><div class="acts">${isNew?back:'<button class="btn ghost sm" data-obreset>‹ Zurück</button>'}<button class="btn" data-connect>Verbinden</button></div></div>`}
 V.willkommen=()=>{const link=location.origin+location.pathname+'?repo='+encodeURIComponent(CFG?.repo||'');
  return card('Fast fertig 🎉',`<p>Dein Haushalt ist eingerichtet. Noch drei Dinge, die sich lohnen:</p>
- <div class="obopts"><button class="obopt" data-share-invite="${esc(link)}"><b>1 · Die anderen einladen</b><span>Schickt einen Link. Zugangsschlüssel und Passwort gibst du persönlich weiter.</span></button>
+ <div class="obopts"><button class="obopt" data-inv><b>1 · Die anderen einladen</b><span>Per QR-Code von deinem Handy, ohne etwas einzutippen.</span></button>
  <a class="obopt" href="#haushalt"><b>2 · Personen, Anteile & Module</b><span>Kinder, Tiere, Kostenschlüssel – und nur die Bereiche einschalten, die ihr braucht.</span></a>
  <a class="obopt" href="#dokumente"><b>3 · Notfall-Dokumente ablegen</b><span>Ausweise, Versicherungen, Impfpass – immer offline auf dem Handy.</span></a>
  <a class="obopt" href="#import"><b>Alte Daten übernehmen</b><span>Kontoauszüge, Splitwise, Goodbudget, Kalender.</span></a></div>
@@ -1954,6 +2007,7 @@ document.addEventListener('submit',e=>{if(e.target.id==='chatf'){e.preventDefaul
  if(e.target.id==='qshopf'){e.preventDefault();const i=$('#q_shop'),v=i.value.trim();if(!v)return;i.value='';for(const t of v.split(/\s*,\s*/).filter(Boolean))put('shopping',uid(),{title:t,by:me,done:false});toastA(v+' auf der Liste','',null,1800);i.focus();return}
  if(e.target.id==='scnum'){e.preventDefault();const i=$('#sc_n'),c=i.value.replace(/\D/g,'');if(!eanOk(c)){scSay('Die Nummer stimmt nicht. Bitte alle Ziffern unter dem Strichcode eintippen.');return}i.value='';scAskEnd();scHit(eanN(c),true);return}
  if(e.target.id==='scname'){e.preventDefault();const t=$('#sc_t').value.trim(),{code,i}=e.target.dataset;if(!t)return;scLearn(code,t);scAskEnd();if(i!==''){const x=scN[+i],r=x&&S.shopping.find(s=>s.id===x.id);if(r){put('shopping',x.id,{...r,title:t});x.t=t;scSay('Umbenannt. Die App merkt sich den Namen.');scDraw()}}else scAdd(code,t);return}
+ if(e.target.id==='invf'){e.preventDefault();invGo();return}
  if(e.target.id==='shopf'){e.preventDefault();const i=$('#shopin'),v=i.value.trim();if(!v)return;i.value='';i.style.height='';const L=sub.geld==='ein'&&S.lists.find(l=>l.id===sub.slist&&l.kind==='shop');
  for(const t of splitItems(v))put('shopping',uid(),{title:t,by:me,done:false,...(L?{list:L.id}:{})});if(L)listChanged(L.id)}
  if(e.target.id==='todof'){e.preventDefault();const i=$('#todoin'),v=i.value.trim(),L=S.lists.find(l=>l.id===sub.list);if(!v||!L)return;i.value='';i.style.height='';const n0=S.todos.filter(x=>x.list===L.id).length;let k=0;
@@ -1997,6 +2051,12 @@ document.addEventListener('click',async e=>{
   closeSheet();setTimeout(()=>openForm('expenses',null,pre),120);return}
  if('copyamt' in d){try{await navigator.clipboard.writeText(d.copyamt);toast(d.copyamt+' € kopiert – jetzt in Wero oder der Banking-App einfügen')}catch{toast(d.copyamt+' €')}return}
  if('ortmap' in d)return;
+ if('inv' in d){invStart();return}
+ if('invp' in d){inv1(d.invp);return}
+ if('inv2' in d){inv2();return}
+ if('invscan' in d){invScan();return}
+ if('instp' in d){const p=INSTP;INSTP=null;try{await p?.prompt()}catch{}render();return}
+ if('invpush' in d){t.disabled=true;pushEnableHere().then(()=>{if(t.isConnected)t.querySelector('b').textContent='🔔 Eingeschaltet ✓'}).catch(e=>toast('Hat nicht geklappt: '+(e.message||e)));return}
  if('bp' in d){openBp({eid:d.bp});return}
  if('bpr' in d){openBp({rid:d.bpr});return}
  if('bpnew' in d){openBp({biz:d.bpnew});return}
