@@ -183,6 +183,10 @@ Mehr → Gesundheit. Zwei getrennte Bereiche:
 
 **Automatisch von der Watch (iPhone):** Ein Kurzbefehl liest Health, die App [Scriptable](https://scriptable.app) verschlüsselt den Text auf dem iPhone und legt ihn als eine Datei `w/….bin` ins Daten-Repo (`watch.scriptable.js`, enthält TweetNaCl). Verschlüsselt wird mit dem öffentlichen Schlüssel der Person (X25519, XSalsa20-Poly1305, pro Paket ein neues Schlüsselpaar), der geheime Schlüssel liegt nur im privaten Bereich. Das Skript enthält keine Zugangsdaten: „Verbinden“ übergibt Repo-Name und Zugangsschlüssel an Scriptable, dort liegen sie im iOS-Schlüsselbund. Scriptable selbst bekommt die Werte zu sehen. Wird der Zugangsschlüssel erneuert, einmal neu verbinden.
 
+**Geräte:** Beim Einrichten oder später unter Gesundheit → Meine Geräte wählt man Uhr, Waage, Blutdruckmessgerät usw. Die Liste liegt nur auf diesem Gerät.
+
+**Begleitung bei Erkrankungen (freiwillig, nur im privaten Bereich):** Asthma, Bluthochdruck, COPD, Diabetes, Herzschwäche, Vorhofflimmern. Die Warnregeln stammen aus Leitlinien- und Patientenmaterial, die Quellen stehen in der App. Es gibt keine Vorauswahl. Trends der Uhr heißen nur „Beobachten“. Die Funktion ist kein Medizinprodukt, stellt keine Diagnose und ersetzt keine ärztliche Überwachung. Zusätzliche Marken für den Kurzbefehl: `#gewicht`, `#systolisch`, `#diastolisch`, `#atmung`, `#sauerstoff`, `#vo2`.
+
 Eine Web-App darf nicht direkt auf Apple Health oder Health Connect zugreifen. Werte kommen über den Export der Health-App (ZIP, wird nur auf dem Gerät gelesen, letzte 400 Tage), über einen Kurzbefehl in die Zwischenablage oder von Hand. Zeilenformat: `ruhepuls;2026-01-31;58`, `hrv;…`, `schritte;…`, `training;…`, `schlaf;Start;Ende;Phase`.
 
 ## Für den Ernstfall geregelt
