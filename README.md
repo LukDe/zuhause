@@ -1,8 +1,10 @@
 # Zuhause
 
-Anpassbare Haushalts-App für Paare, Familien und WGs, mit Kindern und Haustieren. Sie läuft im Browser und lässt sich auf iPhone und Android wie eine App auf den Home-Bildschirm legen, ganz ohne App Store.
+> **Privates Projekt, nur für den eigenen Haushalt.** Es ist kein Angebot an andere und nicht zur Nutzung durch Dritte bestimmt. Die Warnregeln im Bereich Gesundheit sind nicht ärztlich geprüft. Bitte verlass dich nicht darauf. Bei Beschwerden wende dich an eine Arztpraxis, im Notfall an die 112.
 
-**Für jeden Haushalt:** beliebig viele Erwachsene (jede Person mit eigenem Anteil am Kostenschlüssel), Kinder und Tiere mit Betreuungs-Warnung, zuschaltbare Module.
+Anpassbare Haushalts-App, mit Kindern und Haustieren. Sie läuft im Browser und lässt sich auf iPhone und Android wie eine App auf den Home-Bildschirm legen, ganz ohne App Store.
+
+**Umfang:** beliebig viele Erwachsene (jede Person mit eigenem Anteil am Kostenschlüssel), Kinder und Tiere mit Betreuungs-Warnung, zuschaltbare Module.
 
 **Funktionen:** verschlüsselter Haushalts-Chat mit @-Erwähnungen von Personen, Tieren und Einträgen, Belegerkennung für Kassenbons und Rechnungen direkt auf dem Handy (Geschäft, Betrag, Datum, MwSt, automatische Zuordnung, die aus euren Korrekturen lernt), Ausgaben teilen mit Ausgleich, Einkaufsliste, Budget-Töpfe (auch zum Ansparen), Daueraufträge, Verträge mit Kündigungsfristen und automatischer Buchung, Monatsauswertung, gemeinsamer Kalender mit Warnung, wenn der Hund allein wäre, Arbeitskalender-Import (optional), Pflichten mit Fairness-Anzeige, Kredite und Abzahlungen, Konten, Fahrzeuge (TÜV, Inspektion, Kosten), Geschäfte und Firmen getrennt vom Privaten, gemeinsame Anschaffungen, Ziele und Rücklagen, Essensplan, Dokumente mit Ablaufdatum, Hunde-Steckbrief und Hundetagebuch, Fotos und Kommentare überall sowie Export in den Handy-Kalender.
 

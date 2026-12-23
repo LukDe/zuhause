@@ -1,6 +1,6 @@
 // Offline-Hülle der App + Hintergrund-Aktualisierung.
 // Daten von api.github.com werden hier nie im Klartext gespeichert – nur die verschlüsselten Dateien.
-const C='zuhause-v63';
+const C='zuhause-v64';
 const CORE=['./','index.html','app.js','manifest.webmanifest','vendor/argon2.umd.min.js','notfall.html','notfall.js','notfall.webmanifest','vendor/qrcode.min.js','vendor/jsqr.min.js','vendor/nacl-fast.min.js','watch.scriptable.js',
  'fonts/poppins-latin-400-normal.woff2','fonts/poppins-latin-600-normal.woff2','fonts/poppins-latin-700-normal.woff2','fonts/lilita-one-latin-400-normal.woff2',
  'icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
