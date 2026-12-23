@@ -218,6 +218,29 @@ Mehr → Hobbys. Windsurfen, Kiten, SUP, Snowboard/Ski, Wandern/Rad mit eigenen 
 - **Futter & Mittel:** Futter, Nahrungsergänzung, Beruhigung, Medikamente mit Fotos, Menge und Anlass. „Gegeben“ schreibt ins Tagebuch und zeigt, wer zuletzt wann etwas gegeben hat. Beruhigung und Medikamente erscheinen auch in den Notfall-Infos. Mengen trägt nur ihr ein, die App schlägt keine Dosierung vor.
 - **Fotos zuordnen:** Fotos aus dem Steckbrief einem Futter, Mittel oder den Dokumenten zuweisen.
 
+## Wochenüberblick
+
+Mehr → Eure Woche. Ausgaben, Erledigtes, nächste Termine und Fristen, private Zahlen nur bei offenem privatem Bereich. Alles wird auf dem Gerät berechnet. Auf der Startseite erscheint er nur sonntags ab Mittag und montags. Die Meldung am Sonntagabend lässt sich abschalten.
+
+## KI-Freigabe (freiwillig)
+
+Mehr → KI-Freigabe. Anfangs ist nichts freigegeben. Jede Person wählt Bereiche, Zeitraum und „nur Summen“ oder „Einzelposten“ und sieht den genauen Text, bevor er das Gerät verlässt.
+
+- Weitergabe von Hand: kopieren, teilen oder als Markdown-Datei. Das passt zu jeder KI, auch zu einer lokalen.
+- Direkt fragen: mit eigenem API-Schlüssel an `api.anthropic.com`. Der Schlüssel liegt verschlüsselt im privaten Bereich. Gesendet wird nur beim Tippen auf „An Anthropic senden“. Dafür ist diese Adresse in der Content-Security-Policy erlaubt.
+- Namen werden standardmäßig durch Platzhalter ersetzt, erkannte IBANs, E-Mail-Adressen, Nummern, Links und Straßen entfernt. Das ist eine Hilfe, keine Garantie. Notizen, Fotos, Akte, Chat und Firmen sind nie dabei.
+- Jede erwachsene Person kann die gemeinsamen Daten für alle sperren. Ein Protokoll auf dem Gerät zeigt, was wann hinausging.
+
+## Apple Pay (iPhone, freiwillig)
+
+Geld → Ich → Apple Pay. Eine Kurzbefehle-Automation („Transaktion“) übergibt Betrag, Händler und Karte an dasselbe Scriptable-Skript wie bei der Watch. Es verschlüsselt jede Zahlung einzeln mit dem öffentlichen Schlüssel der Person und legt sie unter `w/<Kennung>/` ab. Ohne Netz wartet sie verschlüsselt im iOS-Schlüsselbund. Die App öffnet das Paket im privaten Bereich und löscht es danach aus dem aktuellen Stand des Daten-Repos (verschlüsselt bleibt es im Git-Verlauf). Gebucht wird erst nach Bestätigung als gemeinsam oder privat. GitHub sieht, wann ein Paket ankommt.
+
+## Android
+
+- App-Symbol lange drücken: Ausgabe, Einkaufsliste, Termin, Chat.
+- „Teilen → Zuhause“ in anderen Apps: Fotos, PDFs und Text. Der Inhalt liegt bis zum Abholen nur auf dem Gerät und wird dann dort gelöscht.
+- Startseite, alle Geräte: „Neu von den anderen“ zeigt, was gemeinsam dazugekommen ist.
+
 ## Benachrichtigungen
 
 Mehr → Haushalt & Einstellungen → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: erst zum Home-Bildschirm hinzufügen, ab iOS 16.4).
