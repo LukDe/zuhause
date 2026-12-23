@@ -187,6 +187,8 @@ Mehr → Gesundheit. Zwei getrennte Bereiche:
 
 **Bargeld und Barkasse:** Abheben, Einzahlen und Zählen verschieben nur Geld und zählen nicht als Ausgabe. Mein Bargeld ist immer privat. Jede Firma hat eine eigene Barkasse. Sie ist eine Übersicht und ersetzt kein vorgeschriebenes Kassenbuch.
 
+**Akte (nur im privaten Bereich):** Medikamente, Laborwerte, Befunde sowie EKG-Ergebnisse und Hinweise der Uhr, alles von Hand eingetragen. Anhänge werden mit dem privaten Schlüssel verschlüsselt. Laborwerte vergleicht die App nur mit dem Bereich, den man aus dem eigenen Bericht einträgt. Verläufe gibt es über 4 Wochen (Tageswerte) sowie 3 und 12 Monate (Wochenschnitte), jeweils mit der Angabe „gemessen“ oder „geschätzt“. Der Bericht für die Praxis und die CSV-Datei sind außerhalb der App nicht verschlüsselt.
+
 **Geräte:** Beim Einrichten oder später unter Gesundheit → Meine Geräte wählt man Uhr, Waage, Blutdruckmessgerät usw. Die Liste liegt nur auf diesem Gerät.
 
 **Begleitung bei Erkrankungen (freiwillig, nur im privaten Bereich):** Asthma, Bluthochdruck, COPD, Diabetes, Herzschwäche, Vorhofflimmern. Die Warnregeln stammen aus Leitlinien- und Patientenmaterial, die Quellen stehen in der App. Es gibt keine Vorauswahl. Trends der Uhr heißen nur „Beobachten“. Die Funktion ist kein Medizinprodukt, stellt keine Diagnose und ersetzt keine ärztliche Überwachung. Zusätzliche Marken für den Kurzbefehl: `#gewicht`, `#systolisch`, `#diastolisch`, `#atmung`, `#sauerstoff`, `#vo2`.
