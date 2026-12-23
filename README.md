@@ -66,6 +66,8 @@ Beim ersten Öffnen führt ein **Einrichtungs-Guide** durch alles. Er unterschei
 - **iPhone:** In Safari öffnen → Teilen-Symbol → „Zum Home-Bildschirm“.
 - **Android:** In Chrome öffnen → Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.
 
+Beim ersten Öffnen fragt die App nach dem Gerät (iPhone, Android oder Computer) und zeigt danach nur passende Anleitungen. Die Auswahl gilt nur für dieses Gerät und lässt sich unter Mehr → Meine App einrichten ändern. Gesundheitswerte kommen auf dem iPhone automatisch, auf Android trägt man sie von Hand ein.
+
 App-Updates kommen automatisch: Was in diesem Repo landet, haben beide beim nächsten Öffnen.
 
 ## Euer Geld-Modell
