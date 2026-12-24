@@ -99,17 +99,18 @@ Mehr → Kompass. Braucht den privaten Bereich, rechnet nur auf dem Gerät und n
 - **Vorschau:** täglicher Kontoverlauf für 30 Tage, 90 Tage, 12 Monate aus Verträgen, Raten, Daueraufträgen, erkanntem Gehalt, geplanten größeren Beträgen und dem mittleren Monat (Median aus bis zu sechs vollen Monaten).
 - **Was wäre wenn:** Einkommen fällt weg oder sinkt, Preise steigen, große Ausgabe, höhere Zinsen, neue feste Kosten.
 - **Weniger arbeiten:** verbindet Geld, gewonnene Stunden und die gesetzliche Rente. Entgeltpunkte nach vorläufigem Durchschnittsentgelt und Beitragsbemessungsgrenze 2027, Rentenwert seit 1.7.2026 (Konstante `GRV`, einmal im Jahr anpassen). Eine Wirkung auf die Gesundheit wird nicht vorausberechnet.
-- **Wie es dir geht:** freiwillige Monatsfrage (fünf Fragen, 1 bis 5, kein Gesamtwert), nur im privaten Bereich und nie Teil der KI-Freigabe. Jede Entscheidung merkt sich die Ausgangslage (Geld, Arbeitsstunden, Schlaf, Bewegung, freie Abende, Zufriedenheit) und zeigt später den Vergleich, ohne eine Ursache zu nennen.
+- **Wie es dir geht:** freiwillige Monatsfrage (fünf Fragen, 1 bis 5, kein Gesamtwert), nur im privaten Bereich und nie Teil der KI-Freigabe. Die Startseite fragt höchstens an drei Tagen im Monat und hört nach zwei Monaten ohne Antwort auf. Jede Entscheidung merkt sich die Ausgangslage (Geld, Arbeitsstunden, Schlaf, Bewegung, freie Abende, Zufriedenheit) und zeigt später den Vergleich, ohne eine Ursache zu nennen.
 - **Rechner:** gemeinsame Kosten nach drei Modellen teilen (Einkommen werden nicht gespeichert), Sondertilgung gegen Reserve, Anschaffung.
 - **Abos:** erkennt gleichmäßige Zahlungen ohne Vertrag und Preiserhöhungen. **Entscheidungen:** festhalten, erwartete Wirkung messen, zum Termin prüfen.
 - **Auffälliges:** letzte 28 Tage gegen die sechs Abschnitte davor (Median und mittlere Abweichung). Preisvergleich aus gescannten Bons.
+- **Einkommen:** Regelmäßige Eingänge zählen mit Termin, schwankende als mittlerer Monat. Bleibt ein regelmäßiger Eingang aus, rechnet die App nicht mehr damit und sagt es. Gleicht ein Haushalt länger als 100 Tage nichts aus, zählt in der Vorschau, was wirklich vom eigenen Konto abgeht.
 - **Grenzen:** Schätzung, keine Beratung. Keine Bankanbindung, keine Zufallssimulation. Verträge ohne ersten Termin werden auf den Monatsanfang verteilt.
 
 ## Wohnen (Energie und Wartung)
 
 Mehr → Wohnen.
 
-- **Energie:** Zähler für Strom, Gas, Fernwärme, Heizstrom und Wasser. Aus den Ständen entstehen Jahresverbrauch, Kosten, passender Abschlag und voraussichtliche Nachzahlung. Heizung wird nach Gradtagzahlen (VDI 2067) gewichtet, mit Warmwasser zu 20 % gleichmäßig. Zählerwechsel und unplausible Stände werden erkannt. Echtes Wetter und Preisänderungen im Jahr kennt die App nicht. Kein CO₂-Wert.
+- **Energie:** Zähler für Strom, Gas, Fernwärme, Heizstrom und Wasser. Aus den Ständen entstehen Jahresverbrauch, Kosten, passender Abschlag und voraussichtliche Nachzahlung. Heizung wird nach Gradtagzahlen (VDI 2067) gewichtet, mit Warmwasser zu 20 % gleichmäßig, Strom nach dem Jahresgang des Standardlastprofils H0. Zählerwechsel und unplausible Stände werden erkannt. Echtes Wetter und Preisänderungen im Jahr kennt die App nicht. Kein CO₂-Wert.
 - **Wartung:** Vorlagen für Wohnung und Haus, die zu normalen Pflichten werden.
 
 ## Wer macht was
