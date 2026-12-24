@@ -126,6 +126,20 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - **Ohne Internet funktioniert alles.** Die App selbst, eure Daten und die Belegerkennung liegen (verschlüsselt) auf dem Handy. Neue Einträge, Fotos und Bons werden lokal verschlüsselt zwischengespeichert und automatisch übertragen, sobald wieder Netz da ist. Oben steht dann „… wartet auf Übertragung“.
 - **Im Hintergrund aktualisieren:** Unter Android (Chrome, als App installiert) holt die App ab und zu selbst neue Daten, wie oft entscheidet das System. Das geht nur ohne Gerätesperre, denn mit Sperre liegt der Schlüssel absichtlich nirgends offen. Auf dem iPhone erlaubt Apple Web-Apps keine Hintergrund-Aktualisierung. Dort gleicht die App sofort beim Öffnen ab.
 
+## Familienraum (freiwillig)
+
+Mehr → Familienraum. Ein eigener Raum für alle, die nicht im selben Haushalt leben: Geschwister, Eltern, Kinder, Wahlfamilie. Er hat ein **eigenes privates Daten-Repo, ein eigenes Passwort und eigene Mitglieder.** Nichts wandert von selbst zwischen Haushalt und Familienraum. Mehrere Räume sind möglich, zum Beispiel einer nur unter Geschwistern.
+
+- **Einrichten:** Eine Person legt ein zweites privates Repo an (z. B. `familie-daten`) und einen Zugangsschlüssel nur dafür. Alle anderen treten per QR-Code bei und brauchen kein GitHub-Konto. Wer die App noch nicht hat, bekommt den Familienraum direkt als ersten Raum.
+- **Einladen aus der Ferne:** Familie → „Handy verbinden“ → Person → „ist weit weg“. Die App erzeugt einen Link, in dem der Zugang mit einem zwölfstelligen Zufallscode verschlüsselt ist (Argon2id, AES-256-GCM). Der Link geht per Messenger, **der Code nur am Telefon.** Der Zugang steht hinter dem `#` der Adresse, das kein Server zu sehen bekommt. Die App nimmt die Einladung drei Tage lang an. Diese Frist prüft nur die App: Wer Link und Code besitzt, hat den Schlüssel.
+- **Einfache Ansicht:** große Schrift, nur das Wichtigste, Personen direkt anrufen. Wird beim Beitreten angeboten und gilt nur auf dem jeweiligen Gerät.
+- **Anlässe statt Familienbild:** Beim Gründen wählt ihr, was euch beschäftigt. Danach richten sich die Bereiche: Entscheiden, Unterstützen, Zwei Zuhause, Haus und Besitz, Geben und Leihen, Gemeinsame Kosten, Familienbuch.
+- **Entscheiden:** vier Regeln (alle einverstanden, Mehrheit nach Personen, nach Familienzweigen, nach Anteilen), Auswahl und Terminsuche. Antworten der anderen erscheinen erst nach der eigenen. Für Menschen ohne App kann jemand eintragen, der Name steht dabei. Das Ergebnis gilt erst, wenn es jemand festhält. Protokoll als PDF.
+- **Unterstützen:** feste Aufgaben, wöchentlich wechselnd oder offen. Ist jemand laut Kalender weg, wird die Aufgabe frei.
+- **Zwei Zuhause:** vier Wechselmuster. Ein Tausch gilt erst nach Zusage der anderen Seite.
+- **Haus und Besitz:** Anteile, Vorhaben, daraus berechnete Rücklage, Belegung. **Geben und Leihen:** Darlehen, Einlagen, Schenkungen, Zeit, von beiden Seiten bestätigt.
+- **Grenzen:** Alle im Raum können alles lesen und technisch auch ändern. Wer ausscheidet, behält, was schon auf dem Handy liegt; Zugangsschlüssel und Passwort danach erneuern. Benachrichtigungen kommen auf jedem Handy nur aus dem ersten Raum. Eine KI-Freigabe gibt es im Familienraum nicht. Vereinbarungen ersetzen keine vorgeschriebene Form (Notar, Satzung, Testament).
+
 ## Notfall-Dokumente
 
 Dokumente mit „📌 Notfall-Dokument“ erscheinen in der Notfall-Ansicht (Plus-Knopf → 🆘 oder Mehr → Notfall), zusammen mit euren Notfall-Infos. **Alle Dokumente und Tierdokumente werden automatisch verschlüsselt auf jedem Handy gespeichert** und sind auch ohne Internet da.
