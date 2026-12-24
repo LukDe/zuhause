@@ -459,7 +459,7 @@ const wxLoc=()=>{try{const x=JSON.parse(lsG('wx')||'null');return x&&isFinite(x.
 let WX=null,wxBusy=false,wxTry=0,wxOpen='';
 const wxD=()=>{if(!WX)try{WX=JSON.parse(lsG('wxd')||'null')}catch{}return WX};
 function wxOn(la,lo){lsS('wx',JSON.stringify({la:Math.round(la*10)/10,lo:Math.round(lo*10)/10}));WX=null;lsS('wxd',null);wxTry=0;wxLoad();render()}
-function wxOff(v){lsS('wx',v);WX=null;lsS('wxd',null);render()}
+function wxOff(v){lsS('wx',v);WX=null;lsS('wxd',null);PLW=null;lsS('plw',null);render()}
 async function wxLoad(){const L=wxLoc();if(!L||wxBusy||document.hidden||navigator.onLine===false)return;const D=wxD(),n=Date.now();
  if(D&&n-D.at<30*6e4&&!D.aerr&&!D.werr)return;if(n-wxTry<2*6e4)return;wxTry=n;wxBusy=true;
  const h=new Date(n);h.setMinutes(0,0,0);const q=`lat=${L.la.toFixed(1)}&lon=${L.lo.toFixed(1)}&tz=Europe/Berlin`;
@@ -545,6 +545,7 @@ V.start=()=>{
  return payCard()+(stOn('week')?weekCard():'')+(stOn('news')?newsCard():'')+andTip()+(stOn('care')?careCard(14,true):'')
  +(stOn('wx')&&wxLoc()?wxCard():'')
  +(stOn('hobby')?hobStart():'')
+ +(stOn('plan')?plStart():'')
  +(!stOn('due')||!due.length?'':card('Fällig heute',due.map(choreRow).join(''),' <a class="mute" href="#pflichten">alle</a>'))
  +(()=>{const u=unread();if(!u.length||!stOn('chat'))return '';const at=u.filter(mentionsMe);return card(`Neu im Chat (${u.length})`,u.slice(-3).map(x=>`<div class="row" data-go="chat">${dot(x.by)}<div class="t"><b>${esc(nm(x.by))}${mentionsMe(x)?' · hat dich erwähnt':''}</b><span>${msgHTML((x.text||'📷').slice(0,140))}</span></div></div>`).join(''),' <a class="mute" href="#chat">öffnen</a>')})()
  +(stOn('ev')&&evs.length?card('Nächste Termine',evs.map(evRow).join(''),' <a class="mute" href="#kalender">Kalender</a>'):'')
@@ -1077,16 +1078,58 @@ function healthMe(){if(!PKEY)return card('🔒 Nur für dich','<p>Gesundheitswer
  +trCard(t)+trendCard(t)+akCard()+feel
  +condCard()+gerCard()+chkCard()+hImpCard()+'<p class="mute wxs" style="padding:0 6px">Die Zahlen vergleichen dich nur mit dir selbst. Sie sind keine Diagnose und ersetzen keinen Arztbesuch.</p>'}
 /* ---- Zusammen aktiv: bewusst ohne Rangliste ---- */
-const ACT={spazieren:['🚶','Spaziergang'],wandern:['🥾','Wandern'],rad:['🚲','Radfahren'],laufen:['🏃','Laufen'],schwimmen:['🏊','Schwimmen'],yoga:['🧘','Yoga oder Dehnen'],kraft:['🏋️','Krafttraining'],tanzen:['💃','Tanzen'],sport:['🏸','Sport und Spiel'],auszeit:['🌿','Auszeit in der Natur']};
+const ACT={spazieren:['🚶','Spaziergang'],wandern:['🥾','Wandern'],rad:['🚲','Radfahren'],laufen:['🏃','Laufen'],schwimmen:['🏊','Schwimmen'],yoga:['🧘','Yoga oder Dehnen'],kraft:['🏋️','Krafttraining'],tanzen:['💃','Tanzen'],sport:['🏸','Sport und Spiel'],auszeit:['🌿','Auszeit in der Natur'],garten:['🌱','Garten'],baden:['🏖️','Baden am See'],eis:['⛸️','Eislaufen'],klettern:['🧗','Klettern oder Bouldern'],museum:['🖼️','Museum oder Ausstellung']};
 const actK=t=>Object.keys(ACT).find(k=>ACT[k][1]===t)||({Spaziergang:'spazieren',Radfahren:'rad',Schwimmen:'schwimmen',Yoga:'yoga',Pilates:'yoga',Tanzen:'tanzen',Krafttraining:'kraft',Tennis:'sport',Badminton:'sport'})[t]||'sport';
 const monday=()=>{const d=new Date(today());d.setDate(d.getDate()-(d.getDay()+6)%7);return ymd(d)};
-function healthUs(){const mo=monday(),t=ymd(new Date()),A0=[...S.acts].sort((a,b)=>(b.date+(b.ts||0)).localeCompare(a.date+(a.ts||0))),W=A0.filter(a=>a.date>=mo),Z=W.filter(a=>(a.who||[]).length>1),goal=+S.hh.actgoal||3,mins=Z.reduce((s,a)=>s+num(a.min),0),dog=mod('pets')?S.petLog.filter(l=>l.type==='gassi'&&l.date>=mo).length:0;
+/* ---- Vorschläge zum gemeinsamen Planen: Vorlieben beider, freie Zeiten laut Kalender, Wetter. Wird auf dem Gerät gerechnet. Der Wetterdienst bekommt nur den gerundeten Ort, der fürs Wetter schon eingeschaltet ist ---- */
+// o: draußen, l: braucht Tageslicht, t: Temperatur, g: Böen in km/h, m: Monate von/bis, e: Anstrengung 0 bis 2, d: Dauer in Minuten
+const PLA={spazieren:{o:1,t:[-8,29],g:55,e:0,d:60},wandern:{o:1,l:1,t:[2,27],g:45,e:1,d:150},rad:{o:1,l:1,t:[8,30],g:38,e:1,d:90},laufen:{o:1,t:[-3,24],g:45,e:2,d:45},auszeit:{o:1,l:1,t:[12,29],g:40,e:0,d:90},garten:{o:1,l:1,t:[8,28],g:45,m:[3,10],e:0,d:60},baden:{o:1,l:1,t:[24,36],g:35,m:[5,9],e:0,d:120},eis:{q:1,m:[11,3],e:1,d:90},schwimmen:{q:1,e:1,d:90},yoga:{e:0,d:45},kraft:{e:2,d:45},tanzen:{e:1,d:90},sport:{e:2,d:60},klettern:{q:1,e:2,d:90},museum:{e:0,d:120,we:1,q:1}};
+const plLikes=id=>{const x=(DATA.meta||{})['me:'+id],L=x&&!x._del?x.likes:null;return Array.isArray(L)?L.filter(k=>ACT[k]):null};
+let PLW=null,plBusy=false,plTry=0;
+const plW=()=>{if(!PLW)try{PLW=JSON.parse(lsG('plw')||'null')}catch{}const L=wxLoc();return PLW&&L&&PLW.q===L.la+','+L.lo&&Date.now()-PLW.at<36*36e5?PLW:null};
+async function plLoad(){const L=wxLoc(),n=Date.now(),o=plW();if(!L||plBusy||document.hidden||navigator.onLine===false||(o&&n-o.at<3*36e5)||n-plTry<12e4)return;plTry=n;plBusy=true;let ok=false;
+ try{const t=ymd(new Date()),r=await extGet(`https://api.brightsky.dev/weather?lat=${L.la.toFixed(1)}&lon=${L.lo.toFixed(1)}&tz=Europe/Berlin&date=${t}&last_date=${dAdd(t,9)}`,15000);if(r.ok){const w=(await r.json()).weather.map(x=>[+new Date(x.timestamp),x.temperature,x.precipitation,x.precipitation_probability,x.condition,x.wind_gust_speed]);if(w.length){PLW={at:n,q:L.la+','+L.lo,w};lsS('plw',JSON.stringify(PLW));ok=true}}}catch{}plBusy=false;
+ if(ok&&(view==='start'||(view==='gesundheit'&&sub.hs==='z'))&&$('#sheet').classList.contains('hide'))render()}
+// Sonnenauf- und -untergang auf etwa eine Viertelstunde genau
+function plSun(d){const la=(wxLoc()?.la??51)*Math.PI/180,lo=wxLoc()?.lo??10,n=Math.round((d-new Date(d.getFullYear(),0,1))/864e5)+1,de=-23.44*Math.PI/180*Math.cos(2*Math.PI*(n+10)/365),c=(Math.sin(-.0145)-Math.sin(la)*Math.sin(de))/(Math.cos(la)*Math.cos(de)),H=c<=-1?12:c>=1?0:Math.acos(c)*12/Math.PI,B=2*Math.PI*(n-81)/364,eq=9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B),x=new Date(d);x.setHours(12,0,0,0);const no=12-lo/15-eq/60-x.getTimezoneOffset()/60;return[no-H,no+H]}
+function plWx(k,s,e){const D=plW(),P=PLA[k];if(!P.o)return{ok:1};const al=(wxD()?.a||[]).some(a=>(WXS[a.s]?.[1]||0)>1&&a.on<e&&(!a.ex||a.ex>s));if(al)return{ok:0};if(!D)return{ok:1,no:1};
+ // Niederschlag gilt für die Stunde vor dem Zeitstempel
+ const W=D.w.filter(x=>x[0]>=s-18e5&&x[0]<=e+36e5),R=W.filter(x=>x[0]>s&&x[0]<e+36e5),T=W.filter(x=>x[0]<=e&&x[1]!=null);if(!R.length||!T.length)return{ok:1,no:1};
+ const c=T.reduce((a,x)=>a+x[1],0)/T.length,wet=R.some(x=>x[4]==='thunderstorm'||((x[2]||0)>=.2&&(x[3]==null||x[3]>=30))),g=Math.max(...W.map(x=>x[5]||0));return{ok:!wet&&c>=P.t[0]&&c<=P.t[1]&&g<=P.g?1:0,c,g}}
+const plFree=(s,e)=>{const A0=adults().map(a=>a.id);return!S.events.some(x=>+evStart(x)<e&&+evEnd(x)>s&&(!x.allday||(x.away||[]).some(w=>A0.includes(w))))};
+const plOff=k=>/-(12-25|12-26|01-01|05-01|10-03)$/.test(k),plM=(P,m)=>!P.m||(P.m[0]<=P.m[1]?m>=P.m[0]&&m<=P.m[1]:m>=P.m[0]||m<=P.m[1]);
+// Nur auf dem eigenen Gerät: Bei gewählter Erkrankung oder Trainingsprofil keine anstrengenden Vorschläge
+const plCalm=()=>!!PKEY&&(bgOn()||trP()?.src==='arzt');
+function plSug(){const AD=adults(),L=AD.map(a=>plLikes(a.id)),n={};for(const l of L)for(const k of l||[])n[k]=(n[k]||0)+1;const K=Object.keys(n).filter(k=>PLA[k]&&!(plCalm()&&PLA[k].e>1));if(!K.length)return[];
+ const now=Date.now(),t=ymd(new Date()),rec={};for(const a of S.acts)if(a.date>=dAdd(t,-14))rec[a.type]=(rec[a.type]||0)+1;const C=[];
+ for(let i=0;i<=8;i++){const d=new Date(today());d.setDate(d.getDate()+i);const k=ymd(d),we=[0,6].includes(d.getDay())||plOff(k),sun=plSun(d);if(/-12-(24|31)$/.test(k))continue;if(S.events.some(e=>e.act&&e.d1===k))continue;
+  for(const a of K){const P=PLA[a];if(!plM(P,d.getMonth()+1)||(!we&&(P.we||P.d>120)))continue;let best=null;for(const h of we?[10,11,13,14,15,16]:[17,18,19]){const s=new Date(d);s.setHours(h,0,0,0);const S0=+s,E0=S0+P.d*6e4;if(S0<now+36e5||!plFree(S0,E0))continue;if(P.l&&(h<sun[0]||h+P.d/60>sun[1]))continue;if(!we&&h+P.d/60>21)continue;const w=plWx(a,S0,E0);if(!w.ok)continue;
+    const sc=n[a]/AD.length*10+(P.o&&!w.no?2.5:0)-(w.no&&P.o?1:0)-(rec[a]||0)*2.5-i*.25+(we?.5:0)-Math.abs(h-(we?13:18))*.1;if(!best||sc>best.sc)best={a,k,h,s:S0,e:E0,w,sc,both:n[a]===AD.length&&AD.length>1,who:AD.filter((_,q)=>L[q]?.includes(a)).map(x=>x.id),far:i>4}}if(best)C.push(best)}}
+ C.sort((x,y)=>y.sc-x.sc||x.s-y.s);const o=[];for(const c of C)if(!o.some(x=>x.a===c.a||x.k===c.k))o.push(c);for(const c of C)if(!o.includes(c)&&!o.some(x=>x.a===c.a&&x.k===c.k)&&!o.some(x=>x.k===c.k))o.push(c);return o.slice(0,9)}
+const plWhy=x=>[adults().length<2?'':x.both?(adults().length===2?'mögt ihr beide':'mögt ihr alle'):x.who.map(nm).join(' und ')+(x.who.length>1?' mögen':' mag')+' das',!PLA[x.a].o?'':x.w.no?'Wetter vorher prüfen':'trocken, '+Math.round(x.w.c)+'°'+(x.far?' (noch unsicher)':''),adults().length>1?'Kalender frei':'dein Kalender ist frei',PLA[x.a].q?'Öffnungszeiten prüfen':''].filter(Boolean).join(' · ');
+const plDog=x=>['spazieren','wandern','auszeit'].includes(x.a)&&mod('pets')?S.pets.filter(p=>/hund/i.test(p.species||'')).map(p=>p.name).join(' und '):'';
+const plTime=x=>fd(x.k)+', '+pad(x.h)+':00';
+let PLI=0;
+const plRow=x=>`<div style="padding:12px 0;border-top:1px solid var(--line)"><b>${ACT[x.a][0]} ${esc(ACT[x.a][1])}</b> <span style="white-space:nowrap">${esc(plTime(x))}</span><div class="mute" style="font-size:14px">${esc(plWhy(x))}${plDog(x)?' · 🐾 '+esc(plDog(x))+' kann mit':''}</div><div class="acts" style="margin-top:8px"><button class="btn sm" data-plgo="${x.a}|${x.k}|${x.h}">${adults().length>1?'Vorschlagen':'Einplanen'}</button></div></div>`;
+const plNote=()=>plCalm()?`<p class="mute wxs">🔒 Nur für dich: Anstrengendes lässt die App bei dir weg. ${trToday(ymd(new Date()))?.st==='stop'?'<b>Heute hast du ein Warnzeichen oder offene Beschwerden. Verschiebt lieber.</b> ':''}Bleib so locker, dass du noch sprechen kannst. Was darüber hinausgeht, klärt deine Praxis. Die anderen sehen diesen Hinweis nicht.</p>`:'<p class="mute wxs">Fühlt sich jemand nicht gut, verschiebt es einfach.</p>';
+const plPick=()=>{const my=plLikes(me)||[];return `<div class="chips">${Object.entries(ACT).filter(([k])=>PLA[k]).map(([k,[i,l]])=>`<label class="chip"><input type="checkbox" data-pllike="${k}"${my.includes(k)?' checked':''}> ${i} ${esc(l)}</label>`).join('')}</div>`};
+function plCard(){setTimeout(plLoad);const my=plLikes(me),oth=adults().filter(a=>a.id!==me),mis=oth.filter(a=>!plLikes(a.id)?.length);if(!my?.length||sub.plp)return card('Was machst du gerne?',`<p style="margin-top:0">Tippe an, was dir Spaß macht. Dann schlägt die App etwas vor, wenn Wetter und Kalender passen.</p>${plPick()}${oth.length?'<p class="mute wxs">Deine Auswahl sehen auch die anderen im Haushalt.</p>':''}${my?.length?'<div class="acts"><button class="btn sm" data-plfin>Fertig</button></div>':''}`);
+ const L=plSug(),n=L.length,A0=n?[0,1,2].map(i=>L[(PLI+i)%n]).filter((x,i,a)=>a.indexOf(x)===i):[];
+ return card(adults().length>1?'Vorschläge für euch':'Vorschläge für dich',(n?A0.map(plRow).join(''):'<p class="mute" style="margin:0">In den nächsten Tagen passt gerade nichts zusammen. Trag sonst unten selbst etwas ein.</p>')+(n>3?'<div class="acts"><button class="btn ghost sm" data-plmore>Andere Vorschläge</button></div>':'')+(!wxLoc()?`<p class="mute wxs">Ohne Wetter: Schalte es auf der Startseite ein, dann achtet die App auf Regen und Wind.</p>`:'')+(mis.length?`<p class="mute wxs">${esc(mis.map(a=>a.name).join(' und '))} ${mis.length>1?'haben':'hat'} noch nichts ausgewählt.</p>`:'')+plNote()+`<div class="acts"><button class="btn ghost sm" data-plfin="1">Was ich gerne mache (${my.length})</button></div>`)}
+// Startseite: nur ein Vorschlag und nur, solange das Wochenziel offen und nichts verabredet ist
+function plForm(pre){const T0=Date.now(),z=adults().length>1;openForm('events',null,{...pre,title:(z?'Zusammen: ':'')+pre.title});afterSave=()=>{const e=S.events.filter(x=>x.act===pre.act&&x.by===me&&num(x.ts)>=T0).sort((a,b)=>num(b.ts)-num(a.ts))[0];if(e&&z){toast('Vorgeschlagen');pushNow('pl-'+e.id,adults().map(a=>a.id),'💚 '+nm(me)+' schlägt etwas vor',e.title.replace(/^Zusammen: /,'')+', '+fd(e.d1)+(e.allday?'':' um '+(e.t1||'')),'./#gesundheit','plan')}}}
+function plStart(){if(!mod('health')||!plLikes(me)?.length||lsG('plno')===monday()||(plCalm()&&trToday(ymd(new Date()))?.st==='stop'))return '';setTimeout(plLoad);const t=ymd(new Date()),mo=monday(),N=adults().length>1?2:1;if(S.events.some(e=>e.act&&e.d1>=t&&e.d1<=dAdd(t,7))||S.acts.filter(a=>a.date>=mo&&(a.who||[]).length>=N).length>=(+S.hh.actgoal||3))return '';const x=plSug()[0];return x?card(adults().length>1?'Lust auf was zusammen?':'Lust auf Bewegung?',plRow(x).replace('padding:12px 0;border-top:1px solid var(--line)','padding:0')+'<div class="acts"><button class="btn ghost sm" data-plall>Mehr Vorschläge</button><button class="btn ghost sm" data-plno>Diese Woche nicht</button></div>'):''}
+const plOk=e=>[...new Set([...(e.ok||[]),...(e.by?[e.by]:[])])].filter(memberById),plEv=e=>{const O=plOk(e),mine=O.includes(me);return evRow(e)+(adults().length>1?`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:-4px 0 10px"><span class="mute" style="font-size:14px">${O.length>=adults().length?'✅ alle dabei':'Dabei: '+esc(O.map(nm).join(', ')||'noch offen')}</span>${mine?'':`<button class="btn sm" data-plin="${esc(e.id)}">Ich bin dabei</button>`}</div>`:'')};
+// Wochen in Folge mit mindestens einer gemeinsamen Aktivität. Die laufende Woche unterbricht nie
+function plStreak(){const N=adults().length>1?2:1,W=new Set(S.acts.filter(a=>(a.who||[]).length>=N&&a.date).map(a=>{const d=pd(a.date);d.setDate(d.getDate()-(d.getDay()+6)%7);return ymd(d)}));let n=0,m=monday();if(W.has(m))n++;for(m=dAdd(m,-7);W.has(m);m=dAdd(m,-7))n++;return n}
+function healthUs(){const mo=monday(),t=ymd(new Date()),A0=[...S.acts].sort((a,b)=>(b.date+(b.ts||0)).localeCompare(a.date+(a.ts||0))),W=A0.filter(a=>a.date>=mo),N1=adults().length>1,Z=W.filter(a=>(a.who||[]).length>(N1?1:0)),stk=plStreak(),goal=+S.hh.actgoal||3,mins=Z.reduce((s,a)=>s+num(a.min),0),dog=mod('pets')?S.petLog.filter(l=>l.type==='gassi'&&l.date>=mo).length:0;
  const past=S.events.filter(e=>e.act&&+evEnd(e)<Date.now()&&e.d1>=dAdd(t,-7)&&!S.acts.some(a=>a.ev===e.id)),plan=S.events.filter(e=>e.act&&+evEnd(e)>=Date.now()).sort((a,b)=>evStart(a)-evStart(b));
  const mine=PKEY?S.health.filter(x=>x.w&&x.d>=dAdd(t,-7)&&!S.acts.some(a=>a.hs===x.s)).sort((a,b)=>b.s-a.s).slice(0,4):[];
  const F=freeSlots('');
- return card('Diese Woche zusammen',`<div class="gp"><div class="bar"><i style="width:${clamp(Z.length/goal*100)}%"></i></div><b>${Z.length} von ${goal}</b></div><p class="mute" style="margin:6px 0 0">${Z.length>=goal?'Wochenziel erreicht. Schön! ':''}${mins?mins+' Minuten gemeinsam aktiv.':'Noch nichts eingetragen.'}${dog?' Dazu '+dog+'× Gassi.':''}</p><div class="acts"><button class="btn" data-new="acts">+ Aktivität</button><button class="btn ghost sm" data-actgoal>Ziel: ${goal}× pro Woche</button></div>`)
+ return card(N1?'Diese Woche zusammen':'Diese Woche',`<div class="gp"><div class="bar"><i style="width:${clamp(Z.length/goal*100)}%"></i></div><b>${Z.length} von ${goal}</b></div><p class="mute" style="margin:6px 0 0">${Z.length>=goal?'Wochenziel erreicht. Schön! ':''}${mins?mins+' Minuten '+(N1?'gemeinsam ':'')+'aktiv.':'Noch nichts eingetragen.'}${stk>1?` 🔥 ${stk} Wochen in Folge${N1?' etwas zusammen gemacht':''}.`:''}${dog?' Dazu '+dog+'× Gassi.':''}</p><div class="acts"><button class="btn" data-new="acts">+ Aktivität</button><button class="btn ghost sm" data-actgoal>Ziel: ${goal}× pro Woche</button></div>`)
  +(past.length?card('Habt ihr das gemacht?',past.map(e=>`<div class="row"><div class="t"><b>${esc(e.title)}</b><span>${esc(fd(e.d1))}</span></div><button class="btn sm" data-actyes="${esc(e.id)}">Ja</button><button class="btn ghost sm" data-actno="${esc(e.id)}">Nein</button></div>`).join('')):'')
- +card('Verabreden',(plan.length?plan.map(evRow).join(''):'')+(F.length?`<p class="mute" style="margin:${plan.length?10:0}px 0 6px">Laut Kalender habt ihr da nichts vor:</p><div class="chips">${F.map(f=>`<button class="chip" data-actslot="${f.d}|${f.a}|${f.b}">${esc(fd(f.d))} ${f.a}</button>`).join('')}</div>`:'<p class="mute" style="margin:0">In den nächsten Wochen ist laut Kalender kein freier Termin zu sehen.</p>'))
+ +plCard()
+ +card('Verabreden',(plan.length?plan.map(plEv).join(''):'')+(F.length?`<p class="mute" style="margin:${plan.length?10:0}px 0 6px">Laut Kalender habt ihr da nichts vor:</p><div class="chips">${F.map(f=>`<button class="chip" data-actslot="${f.d}|${f.a}|${f.b}">${esc(fd(f.d))} ${f.a}</button>`).join('')}</div>`:'<p class="mute" style="margin:0">In den nächsten Wochen ist laut Kalender kein freier Termin zu sehen.</p>')+'<div class="acts"><button class="btn ghost sm" data-plown>Selbst etwas planen</button></div>')
  +(mine.length?card('Von deiner Watch',`<p class="mute" style="margin:0 0 6px">Nur du siehst das. Beim Teilen gehen nur Art, Tag und Dauer in den gemeinsamen Bereich.</p>`+mine.map(x=>`<div class="row"><div class="t"><b>${ACT[actK(x.t)][0]} ${esc(x.t)}</b><span>${esc(fd(x.d))} · ${x.min} Min.</span></div><button class="btn ghost sm" data-actshare="${x.s}">Waren zusammen</button></div>`).join('')):'')
  +card('Zuletzt',A0.length?A0.slice(0,15).map(a=>row('acts',a,(ACT[a.type]||['🏃'])[0]+' '+(a.title||(ACT[a.type]||['','Aktivität'])[1]),`${esc(fd(a.date))}${num(a.min)?' · '+num(a.min)+' Min.':''} · ${esc((a.who||[]).map(nm).join(' und '))}`,'',null)).join(''):empty('Spaziergang, Wandern, Tanzen … was euch guttut.'))}
 V.gesundheit=()=>`<div class="seg"><button data-hs="i" class="${sub.hs!=='z'?'on':''}">🔒 Ich</button><button data-hs="z" class="${sub.hs==='z'?'on':''}">Zusammen</button></div>`+(sub.hs==='z'?healthUs():healthMe());
@@ -1179,7 +1222,7 @@ async function shrDo(k){const s=SHR,tx=$('#shr_t')?.value.trim()||s?.text||'';if
  else if(k==='ev')openForm('events',null,{title:tx.split('\n')[0].slice(0,80),note:tx});
  else if(k==='chat'){const P=[];for(const f of F){const p=await upload(f,false);if(p)P.push(p)}if(F.length&&!P.length)return;const id=uid();await put('chat',id,{text:F.length?'':tx,by:me,ts:Date.now(),photos:P});pushNow('c-'+id,adults().map(a=>a.id),'💬 '+nm(me),(F.length?'📷 Foto':tx).slice(0,140),'./#chat','chat');location.hash='chat'}}
 const andTip=()=>osGet()!=='android'||lsG('andtip')||!matchMedia('(display-mode: standalone)').matches?'':card('📲 Schneller mit deinem Handy','<ul class="steps" style="margin-top:0"><li><b>App-Symbol lange drücken:</b> Ausgabe, Einkaufsliste oder Termin direkt öffnen.</li><li><b>Teilen → Zuhause:</b> Fotos von Bons, Rechnungen als PDF oder Text aus anderen Apps hierher schicken.</li></ul><p class="mute wxs">Fehlt etwas davon, dauert es nach einem Update manchmal ein paar Tage, bis Android es zeigt.</p><div class="acts"><button class="btn ghost sm" data-andtip>Verstanden</button></div>');
-const STC={week:'Wochenüberblick (sonntags und montags)',news:'Neu von den anderen',care:'Betreuung und Gassi-Lücken',wx:'Wetter',hobby:'Gute Tage fürs Hobby',due:'Fällig heute',chat:'Neu im Chat',ev:'Nächste Termine',fr:'Fristen',meals:'Essen heute',lists:'Listen',shop:'Einkaufsliste',goals:'Gemeinsame Ziele'};
+const STC={week:'Wochenüberblick (sonntags und montags)',news:'Neu von den anderen',care:'Betreuung und Gassi-Lücken',wx:'Wetter',hobby:'Gute Tage fürs Hobby',plan:'Vorschlag für gemeinsame Zeit',due:'Fällig heute',chat:'Neu im Chat',ev:'Nächste Termine',fr:'Fristen',meals:'Essen heute',lists:'Listen',shop:'Einkaufsliste',goals:'Gemeinsame Ziele'};
 // System dieses Geräts: beim Einrichten gewählt, gilt nur hier. Ohne Auswahl zählt, was der Browser meldet
 const OSN={ios:'iPhone oder iPad',android:'Android-Handy',pc:'Computer'};
 const osDet=()=>/android/i.test(navigator.userAgent)?'android':/iphone|ipad|ipod/i.test(navigator.userAgent)||(/mac/i.test(navigator.platform||'')&&navigator.maxTouchPoints>1)?'ios':'pc';
@@ -1964,6 +2007,7 @@ async function saveForm(){
  for(const f of formSpec)if(f.r&&(o[f.k]===''||o[f.k]==null)&&!$(`#pan [data-k="${f.k}"]`)?.classList.contains('hide')){toast(`Bitte „${f.l}“ ausfüllen.`);document.getElementById('f_'+f.k)?.focus();return}
  if(formCol==='petItems'){await pitSave(o);return}
  if(formCol==='events'&&o.d2&&o.d2<o.d1)o.d2=o.d1;
+ if(formCol==='events'&&formItem?.act&&(formItem.ok||[]).length&&(o.d1!==formItem.d1||(o.t1||'')!==(formItem.t1||'')))o.ok=[me];
  if(formCol==='expenses'&&'amount' in o){const a=Math.abs(num(o.amount));o.amount=o.refund?-a:a;if(o.cats&&o.refund){const c={};for(const[k,x]of Object.entries(o.cats))c[k]=-Math.abs(num(x));o.cats=c}}
  if(o.biz&&S.biz.find(b=>b.id===o.biz)?._priv&&['expenses','income','loans'].includes(formCol)){if(formCol!=='income')o.priv=true;else{formCol='pincome';o.priv=true}}
  if(formCol==='loans'){if(o.biz){if(o.by&&!formItem?.turns)o.turns=[{from:'',by:o.by,...(o.by==='ext'?{name:o.byName||''}:{})}];o.v0=formItem?.v0||String(o.asOf||ymd(new Date())).slice(0,7)}delete o.by;delete o.byName}
@@ -2035,7 +2079,7 @@ const b64u=u8=>b64(u8).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u=x=>{x=String(x).replace(/-/g,'+').replace(/_/g,'/');return unb64(x+'='.repeat((4-x.length%4)%4))};
 const pushCan=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-const PUSHT={chat:'Chat-Nachrichten',tasks:'Aufgaben für mich',lists:'Listen-Erinnerungen',daily:'Morgens: was heute fällig ist',week:'Sonntags: Wochenüberblick'};
+const PUSHT={chat:'Chat-Nachrichten',tasks:'Aufgaben für mich',lists:'Listen-Erinnerungen',daily:'Morgens: was heute fällig ist',week:'Sonntags: Wochenüberblick',plan:'Vorschläge für gemeinsame Zeit'};
 const pushPref=(m,k)=>(S.hh?.push?.prefs?.[m]||{})[k]!==false;
 const pushReady=()=>!!S.hh?.push?.k&&Object.keys(FILES).some(p=>p.startsWith('push/subs/'));
 let PUSHK=null,pushSent=null,pushSentSha='';
@@ -3014,8 +3058,16 @@ document.addEventListener('click',async e=>{
  if('hman' in d){const k=$('#hm_d').value;if(!k)return;const o={...(S.health.find(x=>x.id==='d:'+k)||{}),d:k};for(const f of['sl','ex','st','rhr','hrv']){const v=$('#hm_'+f).value.trim();if(v==='')continue;const t=f==='sl'&&v.match(/^(\d{1,2}):([0-5]\d)$/),n=t?+t[1]+t[2]/60:hNum(v);if(!(n>=0))continue;o[f]=f==='sl'?Math.round(n*60):n}closeSheet();toast('Gespeichert');await put('priv:health','d:'+k,o);return}
  if('hwipe' in d){if(!t.dataset.sure){t.dataset.sure='1';t.textContent='Wirklich alles löschen?';return}const c='priv:health',u=Date.now();DATA[c]={...DATA[c]};for(const k in DATA[c])if(/^[dw]:/.test(k))DATA[c][k]={_del:1,_u:u};HIMP='';rebuild();toast('Tageswerte gelöscht. Deine Akte bleibt.');await save(c);return}
  if('actgoal' in d){const g=(+S.hh.actgoal||3)%7+1;await put('meta','household',{...S.hh,actgoal:g});return}
- if('actslot' in d){const[k,a,b]=d.actslot.split('|');openForm('events',null,{title:'Zusammen: Spaziergang',d1:k,t1:a,d2:k,t2:b,act:'spazieren'});return}
- if('actyes' in d){const e=S.events.find(x=>x.id===d.actyes);if(e)await put('acts',uid(),{type:e.act==='1'?'spazieren':e.act,title:e.title.replace(/^Zusammen: /,''),date:e.d1,min:e.allday?'':Math.round((evEnd(e)-evStart(e))/6e4),who:adults().map(a=>a.id),ev:e.id,by:me,ts:Date.now()});return}
+ if('plgo' in d){const[a,k,h]=d.plgo.split('|'),e=new Date(pd(k));e.setHours(+h,PLA[a].d,0,0);plForm({title:ACT[a][1],d1:k,t1:pad(+h)+':00',d2:k,t2:pad(e.getHours())+':'+pad(e.getMinutes()),act:a});return}
+ if('plown' in d){openSheet(`<h2>Was habt ihr vor?<button class="x" data-close aria-label="Schließen">×</button></h2><div class="chips">${Object.entries(ACT).map(([k,[i,l]])=>`<button class="chip" data-plkind="${k}">${i} ${esc(l)}</button>`).join('')}</div>`);return}
+ if('plkind' in d){const a=d.plkind,F=freeSlots('')[0];closeSheet();plForm({title:ACT[a][1],act:a,...(F?{d1:F.d,t1:F.a,d2:F.d,t2:F.b}:{})});return}
+ if('plfin' in d){sub.plp=d.plfin==='1'?1:0;render();return}
+ if('plmore' in d){PLI+=3;render();return}
+ if('plall' in d){sub.hs='z';location.hash='gesundheit';return}
+ if('plno' in d){lsS('plno',monday());render();return}
+ if('plin' in d){const e=S.events.find(x=>x.id===d.plin);if(!e)return;await put('events',e.id,{...e,ok:[...new Set([...(e.ok||[]),me])]});toast('Schön, du bist dabei');if(e.by&&e.by!==me)pushNow('po-'+e.id+me,[e.by],'🎉 '+nm(me)+' ist dabei',e.title+', '+fd(e.d1),'./#gesundheit','plan');return}
+ if('actslot' in d){const[k,a,b]=d.actslot.split('|');plForm({title:'Spaziergang',d1:k,t1:a,d2:k,t2:b,act:'spazieren'});return}
+ if('actyes' in d){const e=S.events.find(x=>x.id===d.actyes);if(e&&PKEY&&trP())toastA('Eingetragen','Auch in Mein Training',()=>openTrs(''),8000);if(e)await put('acts',uid(),{type:e.act==='1'?'spazieren':e.act,title:e.title.replace(/^Zusammen: /,''),date:e.d1,min:e.allday?'':Math.round((evEnd(e)-evStart(e))/6e4),who:adults().map(a=>a.id),ev:e.id,by:me,ts:Date.now()});return}
  if('actno' in d){const e=S.events.find(x=>x.id===d.actno);if(e)await put('events',e.id,{...e,act:''});return}
  if('actshare' in d){const x=S.health.find(y=>y.w&&String(y.s)===d.actshare);if(x){toast('Geteilt');await put('acts',uid(),{type:actK(x.t),title:x.t,date:x.d,min:x.min,who:adults().map(a=>a.id),hs:x.s,by:me,ts:Date.now()})}return}
  if('gms' in d){await gmsToggle(d.gms);return}
@@ -3247,6 +3299,7 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-kion]')){kiPut({on:{...kiSet().on,[el.dataset.kion]:el.checked?1:0}});KIH=[];render(true);return}
  if(el.matches('[data-kinam]')){kiPut({nam:el.checked?1:0});KIH=[];render(true);return}
  if(el.matches('[data-kiveto]')){await meSave({noai:el.checked?1:0});KIH=[];render(true);toast(el.checked?'Gemeinsame Daten sind gesperrt':'Sperre aufgehoben');return}
+ if(el.matches('[data-pllike]')){el.blur();const L=new Set(plLikes(me)||[]);el.checked?L.add(el.dataset.pllike):L.delete(el.dataset.pllike);PLI=0;sub.plp=1;await meSave({likes:[...L]});return}
  if(el.matches('[data-paycard]')){const st=inStat();await put(IC,'stat',{...st,cards:{...(st.cards||{}),[el.dataset.paycard]:el.value}});toast('Gespeichert');return}
  if(el.matches('[data-lvd]')){LV.decide[el.dataset.lvd]=el.value;return}
  if(el.matches('[data-lvpet]')){LV.pet[el.dataset.lvpet]=el.value;return}

@@ -199,6 +199,10 @@ Mehr → Gesundheit. Zwei getrennte Bereiche:
 
 Eine Web-App darf nicht direkt auf Apple Health oder Health Connect zugreifen. Werte kommen über den Export der Health-App (ZIP, wird nur auf dem Gerät gelesen, letzte 400 Tage), über einen Kurzbefehl in die Zwischenablage oder von Hand. Zeilenformat: `ruhepuls;2026-01-31;58`, `hrv;…`, `schritte;…`, `training;…`, `schlaf;Start;Ende;Phase`.
 
+## Gemeinsam aktiv
+
+Gesundheit → Zusammen. Jede Person wählt, was sie gerne macht (für den Haushalt sichtbar). Die App schlägt für die nächsten Tage etwas vor: Vorlieben, freie Zeit laut Kalender, Jahreszeit, Tageslicht und Wetter. Gerechnet wird auf dem Gerät. Ist das Wetter eingeschaltet, fragt sie bei `api.brightsky.dev` eine Vorhersage über mehrere Tage für denselben gerundeten Ort ab. Vorschläge werden normale Termine, die anderen können zusagen. Bei gewählter Erkrankung lässt die App Anstrengendes weg, nur auf dem eigenen Gerät und ohne Hinweis für andere.
+
 ## Für den Ernstfall geregelt
 
 Mehr → Für den Ernstfall geregelt. Checkliste für jede Person, den Haushalt und jede Firma: Status, wer, Telefon, Ablageort, Notiz, Dokument. Jeder Punkt ist für den Haushalt sichtbar oder privat. „Ernstfall-Blatt drucken“ enthält auch die eigenen privaten Punkte, für einen verschlossenen Umschlag. Nach einem Jahr erinnert die App ans Prüfen. Keine Passwörter eintragen, nur wo sie liegen.
