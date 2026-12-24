@@ -91,13 +91,15 @@ Abgehakte Sachen merkt sich die App (verschlüsselt, wie alles). Daraus schlägt
 
 Das Mikrofon oben (und in jedem Formular) nutzt die Spracherkennung des Handys bzw. Browsers – keine KI, kein eigener Server; die Befehle erkennt die App selbst. Beispiele: „12,50 Euro Supermarkt“, „Milch und Eier auf die Einkaufsliste“, „Gassi“, „Termin morgen 15 Uhr Zahnarzt“, „Nachricht: bin gleich da“, „Ich bin weg“. In einem Formular wird ins zuletzt angetippte Feld diktiert. Auf dem iPhone verarbeitet Apples Diktierfunktion die Sprache (je nach Gerät auf dem Gerät oder bei Apple). Ohne Unterstützung im Browser geht immer das Mikrofon der Tastatur.
 
-## Finanzkompass (nur für dich)
+## Kompass (nur für dich)
 
-Mehr → Finanzkompass. Braucht den privaten Bereich, rechnet nur auf dem Gerät und nur für die angemeldete Person. Eigene Angaben liegen verschlüsselt im privaten Bereich.
+Mehr → Kompass. Braucht den privaten Bereich, rechnet nur auf dem Gerät und nur für die angemeldete Person. Eigene Angaben liegen verschlüsselt im privaten Bereich.
 
 - **Überblick:** übrig pro Monat, tiefster Kontostand in 90 Tagen, Reichweite der Reserve, feste Kosten, Vermögen minus Schulden. Kein Gesamtscore, jede Zahl ist nachrechenbar. Dazu höchstens drei nächste Schritte aus festen Regeln.
 - **Vorschau:** täglicher Kontoverlauf für 30 Tage, 90 Tage, 12 Monate aus Verträgen, Raten, Daueraufträgen, erkanntem Gehalt, geplanten größeren Beträgen und dem mittleren Monat (Median aus bis zu sechs vollen Monaten).
 - **Was wäre wenn:** Einkommen fällt weg oder sinkt, Preise steigen, große Ausgabe, höhere Zinsen, neue feste Kosten.
+- **Weniger arbeiten:** verbindet Geld, gewonnene Stunden und die gesetzliche Rente. Entgeltpunkte nach vorläufigem Durchschnittsentgelt und Beitragsbemessungsgrenze 2027, Rentenwert seit 1.7.2026 (Konstante `GRV`, einmal im Jahr anpassen). Eine Wirkung auf die Gesundheit wird nicht vorausberechnet.
+- **Wie es dir geht:** freiwillige Monatsfrage (fünf Fragen, 1 bis 5, kein Gesamtwert), nur im privaten Bereich und nie Teil der KI-Freigabe. Jede Entscheidung merkt sich die Ausgangslage (Geld, Arbeitsstunden, Schlaf, Bewegung, freie Abende, Zufriedenheit) und zeigt später den Vergleich, ohne eine Ursache zu nennen.
 - **Rechner:** gemeinsame Kosten nach drei Modellen teilen (Einkommen werden nicht gespeichert), Sondertilgung gegen Reserve, Anschaffung.
 - **Abos:** erkennt gleichmäßige Zahlungen ohne Vertrag und Preiserhöhungen. **Entscheidungen:** festhalten, erwartete Wirkung messen, zum Termin prüfen.
 - **Auffälliges:** letzte 28 Tage gegen die sechs Abschnitte davor (Median und mittlere Abweichung). Preisvergleich aus gescannten Bons.
