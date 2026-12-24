@@ -91,6 +91,18 @@ Abgehakte Sachen merkt sich die App (verschlüsselt, wie alles). Daraus schlägt
 
 Das Mikrofon oben (und in jedem Formular) nutzt die Spracherkennung des Handys bzw. Browsers – keine KI, kein eigener Server; die Befehle erkennt die App selbst. Beispiele: „12,50 Euro Supermarkt“, „Milch und Eier auf die Einkaufsliste“, „Gassi“, „Termin morgen 15 Uhr Zahnarzt“, „Nachricht: bin gleich da“, „Ich bin weg“. In einem Formular wird ins zuletzt angetippte Feld diktiert. Auf dem iPhone verarbeitet Apples Diktierfunktion die Sprache (je nach Gerät auf dem Gerät oder bei Apple). Ohne Unterstützung im Browser geht immer das Mikrofon der Tastatur.
 
+## Finanzkompass (nur für dich)
+
+Mehr → Finanzkompass. Braucht den privaten Bereich, rechnet nur auf dem Gerät und nur für die angemeldete Person. Eigene Angaben liegen verschlüsselt im privaten Bereich.
+
+- **Überblick:** übrig pro Monat, tiefster Kontostand in 90 Tagen, Reichweite der Reserve, feste Kosten, Vermögen minus Schulden. Kein Gesamtscore, jede Zahl ist nachrechenbar. Dazu höchstens drei nächste Schritte aus festen Regeln.
+- **Vorschau:** täglicher Kontoverlauf für 30 Tage, 90 Tage, 12 Monate aus Verträgen, Raten, Daueraufträgen, erkanntem Gehalt, geplanten größeren Beträgen und dem mittleren Monat (Median aus bis zu sechs vollen Monaten).
+- **Was wäre wenn:** Einkommen fällt weg oder sinkt, Preise steigen, große Ausgabe, höhere Zinsen, neue feste Kosten.
+- **Rechner:** gemeinsame Kosten nach drei Modellen teilen (Einkommen werden nicht gespeichert), Sondertilgung gegen Reserve, Anschaffung.
+- **Abos:** erkennt gleichmäßige Zahlungen ohne Vertrag und Preiserhöhungen. **Entscheidungen:** festhalten, erwartete Wirkung messen, zum Termin prüfen.
+- **Auffälliges:** letzte 28 Tage gegen die sechs Abschnitte davor (Median und mittlere Abweichung). Preisvergleich aus gescannten Bons.
+- **Grenzen:** Schätzung, keine Beratung. Keine Bankanbindung, keine Zufallssimulation. Verträge ohne ersten Termin werden auf den Monatsanfang verteilt.
+
 ## Vorsorge (Alter, Notgroschen, Krankheit)
 
 Unter Mehr → Vorsorge legt jede Person ihren **privaten** Vorsorge-Check an: Nettoeinkommen, Geburtsjahr, gesetzliche Rente laut Renteninformation, Betriebsrente, Riester/Rürup, Depot, Notgroschen und Versicherungen (Krankenversicherung, Berufsunfähigkeit, Haftpflicht, Risikoleben, Pflege). Die App prüft mit Faustregeln (alle Annahmen änderbar):
