@@ -189,6 +189,10 @@ Mehr → Gesundheit. Zwei getrennte Bereiche:
 
 **Akte (nur im privaten Bereich):** Medikamente, Laborwerte, Befunde sowie EKG-Ergebnisse und Hinweise der Uhr, alles von Hand eingetragen. Anhänge werden mit dem privaten Schlüssel verschlüsselt. Laborwerte vergleicht die App nur mit dem Bereich, den man aus dem eigenen Bericht einträgt. Verläufe gibt es über 4 Wochen (Tageswerte) sowie 3 und 12 Monate (Wochenschnitte), jeweils mit der Angabe „gemessen“ oder „geschätzt“. Der Bericht für die Praxis und die CSV-Datei sind außerhalb der App nicht verschlüsselt.
 
+**Gemeinsame Veränderungen:** Unter „Was auffällt“ vergleicht die App Ruhepuls, HRV, Atemfrequenz, Schlaf und Schritte: Median der letzten 7 Tage gegen die 28 Tage davor, Streuung über MAD, Meldung erst ab einer Mindeständerung. Die Grenzen sind ein eigener Vorschlag und nicht klinisch geprüft. Eine Ursache nennt die App nicht.
+
+**Mein Training (freiwillig, nur im privaten Bereich):** Die App schlägt nur Einheiten vor, die man selbst einträgt, bei gewählter Erkrankung nur mit Vorgaben aus Praxis oder Reha. Vor jedem Vorschlag fragt sie nach Beschwerden. Beschwerden, Warnzeichen der Begleitung und abgelaufene Vorgaben sperren den Vorschlag, gute Uhrenwerte heben das nie auf. Sie berechnet keine Pulszonen und steigert nie von selbst. Einheiten mit Dauer, Borg-Wert (6 bis 20) und Beschwerden stehen im Bericht für die Praxis.
+
 **Geräte:** Beim Einrichten oder später unter Gesundheit → Meine Geräte wählt man Uhr, Waage, Blutdruckmessgerät usw. Die Liste liegt nur auf diesem Gerät.
 
 **Begleitung bei Erkrankungen (freiwillig, nur im privaten Bereich):** Asthma, Bluthochdruck, COPD, Diabetes, Herzschwäche, Vorhofflimmern. Die Warnregeln stammen aus Leitlinien- und Patientenmaterial, die Quellen stehen in der App. Es gibt keine Vorauswahl. Trends der Uhr heißen nur „Beobachten“. Die Funktion ist kein Medizinprodukt, stellt keine Diagnose und ersetzt keine ärztliche Überwachung. Zusätzliche Marken für den Kurzbefehl: `#gewicht`, `#systolisch`, `#diastolisch`, `#atmung`, `#sauerstoff`, `#vo2`.
