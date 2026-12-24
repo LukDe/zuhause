@@ -105,6 +105,17 @@ Mehr → Kompass. Braucht den privaten Bereich, rechnet nur auf dem Gerät und n
 - **Auffälliges:** letzte 28 Tage gegen die sechs Abschnitte davor (Median und mittlere Abweichung). Preisvergleich aus gescannten Bons.
 - **Grenzen:** Schätzung, keine Beratung. Keine Bankanbindung, keine Zufallssimulation. Verträge ohne ersten Termin werden auf den Monatsanfang verteilt.
 
+## Wohnen (Energie und Wartung)
+
+Mehr → Wohnen.
+
+- **Energie:** Zähler für Strom, Gas, Fernwärme, Heizstrom und Wasser. Aus den Ständen entstehen Jahresverbrauch, Kosten, passender Abschlag und voraussichtliche Nachzahlung. Heizung wird nach Gradtagzahlen (VDI 2067) gewichtet, mit Warmwasser zu 20 % gleichmäßig. Zählerwechsel und unplausible Stände werden erkannt. Echtes Wetter und Preisänderungen im Jahr kennt die App nicht. Kein CO₂-Wert.
+- **Wartung:** Vorlagen für Wohnung und Haus, die zu normalen Pflichten werden.
+
+## Wer macht was
+
+Planen → Pflichten → „Genauer ansehen“. Letzte vier Wochen: erledigte Pflichten, geschätzte Dauer und wer daran denkt. Keine Punkte, keine Rangliste.
+
 ## Vorsorge (Alter, Notgroschen, Krankheit)
 
 Unter Mehr → Vorsorge legt jede Person ihren **privaten** Vorsorge-Check an: Nettoeinkommen, Geburtsjahr, gesetzliche Rente laut Renteninformation, Betriebsrente, Riester/Rürup, Depot, Notgroschen und Versicherungen (Krankenversicherung, Berufsunfähigkeit, Haftpflicht, Risikoleben, Pflege). Die App prüft mit Faustregeln (alle Annahmen änderbar):
