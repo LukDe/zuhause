@@ -138,7 +138,7 @@ Termine außerhalb eures Wohnorts (oder als „Abwesend“ markiert) aus euren O
 > ⚠️ **Vorher mit der IT bzw. dem Arbeitgeber klären**, ob ihr euren Kalender veröffentlichen dürft. In vielen Firmen ist das verboten oder abgeschaltet.
 
 1. Outlook im Web → Einstellungen → Kalender → **Freigegebene Kalender → Kalender veröffentlichen** → Kalender wählen, „Kann alle Details anzeigen“ (der Ort wird gebraucht) → Veröffentlichen → den **ICS-Link** kopieren.
-2. Im Repo `zuhause-daten` die Dateien aus dem Ordner `datenrepo/` dieses Repos ablegen (`.github/workflows/arbeitskalender.yml` und `.github/scripts/away.mjs`).
+2. Im Repo `zuhause-daten` die Dateien aus dem Ordner `datenrepo/github/` dieses Repos unter `.github/` ablegen (`.github/workflows/arbeitskalender.yml` und `.github/scripts/away.mjs`).
 3. `zuhause-daten` → Settings → Secrets and variables → Actions:
    - **Secrets:** `ICS_1` … `ICS_6`, je ein Kalender-Link pro Person
    - In der App unter Mehr → Haushalt bei jeder Person die passende **Kalender-Nr.** wählen
@@ -156,7 +156,7 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 
 Mehr → Familienraum. Ein eigener Raum für alle, die nicht im selben Haushalt leben: Geschwister, Eltern, Kinder, Wahlfamilie. Er hat ein **eigenes privates Daten-Repo, ein eigenes Passwort und eigene Mitglieder.** Nichts wandert von selbst zwischen Haushalt und Familienraum. Mehrere Räume sind möglich, zum Beispiel einer nur unter Geschwistern.
 
-- **Einrichten:** Eine Person legt ein zweites privates Repo an (z. B. `familie-daten`) und einen Zugangsschlüssel nur dafür. Alle anderen treten per QR-Code bei und brauchen kein GitHub-Konto. Wer die App noch nicht hat, bekommt den Familienraum direkt als ersten Raum.
+- **Einrichten:** Eine Person legt ein zweites privates Repo an (z. B. `familie-daten`) und einen Zugangsschlüssel nur dafür. Alle anderen treten per QR-Code bei und brauchen kein GitHub-Konto. Wer die App noch nicht hat, bekommt den Familienraum direkt als ersten Raum und kann später unter Mehr → Eigener Haushalt einen eigenen Haushalt dazunehmen (eigenes GitHub-Konto, eigenes Passwort, eigene Datenbank auf dem Gerät).
 - **Einladen aus der Ferne:** Familie → „Handy verbinden“ → Person → „ist weit weg“. Die App erzeugt einen Link, in dem der Zugang mit einem zwölfstelligen Zufallscode verschlüsselt ist (Argon2id, AES-256-GCM). Der Link geht per Messenger, **der Code nur am Telefon.** Der Zugang steht hinter dem `#` der Adresse, das kein Server zu sehen bekommt. Die App nimmt die Einladung drei Tage lang an. Diese Frist prüft nur die App: Wer Link und Code besitzt, hat den Schlüssel.
 - **Einfache Ansicht:** große Schrift, nur das Wichtigste, Personen direkt anrufen. Wird beim Beitreten angeboten und gilt nur auf dem jeweiligen Gerät.
 - **Anlässe statt Familienbild:** Beim Gründen wählt ihr, was euch beschäftigt. Danach richten sich die Bereiche: Entscheiden, Unterstützen, Zwei Zuhause, Haus und Besitz, Geben und Leihen, Gemeinsame Kosten, Familienbuch.
@@ -164,7 +164,7 @@ Mehr → Familienraum. Ein eigener Raum für alle, die nicht im selben Haushalt 
 - **Unterstützen:** feste Aufgaben, wöchentlich wechselnd oder offen. Ist jemand laut Kalender weg, wird die Aufgabe frei.
 - **Zwei Zuhause:** vier Wechselmuster. Ein Tausch gilt erst nach Zusage der anderen Seite.
 - **Haus und Besitz:** Anteile, Vorhaben, daraus berechnete Rücklage, Belegung. **Geben und Leihen:** Darlehen, Einlagen, Schenkungen, Zeit, von beiden Seiten bestätigt.
-- **Grenzen:** Alle im Raum können alles lesen und technisch auch ändern. Wer ausscheidet, behält, was schon auf dem Handy liegt; Zugangsschlüssel und Passwort danach erneuern. Benachrichtigungen kommen auf jedem Handy nur aus dem ersten Raum. Eine KI-Freigabe gibt es im Familienraum nicht. Vereinbarungen ersetzen keine vorgeschriebene Form (Notar, Satzung, Testament).
+- **Grenzen:** Alle im Raum können alles lesen und technisch auch ändern. Wer ausscheidet, behält, was schon auf dem Handy liegt; Zugangsschlüssel und Passwort danach erneuern. Benachrichtigungen kommen auf jedem Handy nur aus einem Raum, wählbar unter Räume. Dorthin geht auch, was man aus anderen Apps teilt. Der Notfallmodus bleibt in dem Raum, in dem er eingerichtet wurde. Eine KI-Freigabe gibt es im Familienraum nicht. Vereinbarungen ersetzen keine vorgeschriebene Form (Notar, Satzung, Testament).
 
 ## Notfall-Dokumente
 
@@ -295,7 +295,7 @@ Geld → Ich → Apple Pay. Eine Kurzbefehle-Automation („Transaktion“) übe
 
 Mehr → Haushalt & Einstellungen → Benachrichtigungen → „Auf diesem Gerät einschalten“ (iPhone: erst zum Home-Bildschirm hinzufügen, ab iOS 16.4).
 
-- Die App legt Meldungen verschlüsselt in `push/` im privaten Daten-Repo ab. Der Job `.github/workflows/push.yml` (Vorlage im Ordner `datenrepo/`) reicht sie stündlich bzw. sofort an eure Geräte weiter – Ende-zu-Ende verschlüsselt (Web Push). Den Inhalt kann nur die App auf euren Geräten lesen.
+- Die App legt Meldungen verschlüsselt in `push/` im privaten Daten-Repo ab. Der Job `.github/workflows/push.yml` (Vorlage in `datenrepo/github/`, ohne Punkt, weil GitHub Pages Punkt-Ordner nicht ausliefert) reicht sie stündlich bzw. sofort an eure Geräte weiter – Ende-zu-Ende verschlüsselt (Web Push). Den Inhalt kann nur die App auf euren Geräten lesen.
 - Die App versucht, den Job selbst ins Daten-Repo zu legen. Dafür braucht der Zugangsschlüssel zusätzlich **Workflows: Read and write**. Sonst die zwei Dateien (`push.yml`, `push.mjs`) von Hand ablegen.
 - Private Erinnerungen kommen ohne Inhalt („Private Erinnerung“).
 - Jede Person wählt selbst: Chat, Aufgaben, Listen, Morgenübersicht.
