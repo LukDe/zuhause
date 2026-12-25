@@ -33,9 +33,11 @@ export function encrypt(payload, p256dh, auth) {
   const rs = Buffer.alloc(4); rs.writeUInt32BE(4096);
   return Buffer.concat([salt, rs, Buffer.from([as.length]), as, ct]);
 }
+// Apple lehnt Platzhalter wie .invalid oder localhost als Absender ab (403 BadJwtToken). Eine https-Adresse geht überall.
+const SUB = /^https:\/\/[^/]+\.[a-z]{2,}/i.test(vapid.sub || '') ? vapid.sub : `https://${(process.env.GITHUB_REPOSITORY_OWNER || 'www').toLowerCase()}.github.io/`;
 function jwt(aud) {
   const h = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
-  const p = b64u(JSON.stringify({ aud, exp: Math.floor(now / 1000) + 12 * 3600, sub: vapid.sub || 'mailto:push@example.invalid' }));
+  const p = b64u(JSON.stringify({ aud, exp: Math.floor(now / 1000) + 12 * 3600, sub: SUB }));
   const sig = crypto.sign('sha256', Buffer.from(h + '.' + p), { key: vKey, dsaEncoding: 'ieee-p1363' });
   return h + '.' + p + '.' + b64u(sig);
 }
@@ -45,34 +47,40 @@ async function send(sub, payload, ttl, urgent) {
     TTL: String(ttl), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
     Urgency: urgent ? 'high' : 'normal', Authorization: `vapid t=${jwt(u.origin)}, k=${vapid.pub}` },
     body: encrypt(payload, sub.keys.p256dh, sub.keys.auth) });
-  return r.status;
+  let why = ''; if (r.status >= 400) try { const t = await r.text(); why = String((JSON.parse(t) || {}).reason || '').slice(0, 60); } catch {}
+  return { st: r.status, why };
 }
 
 async function main() {
 const subs = ls(path.join(D, 'subs')).map(f => ({ f, ...rd(f) })).filter(s => s.endpoint && s.keys);
 const sentF = path.join(D, 'sent.json'), sent = rd(sentF) || {};
-let changed = false, n = 0;
+let changed = false, n = 0, good = 0, bad = null;
 for (const f of ls(path.join(D, 'q'))) {
   const q = rd(f), id = path.basename(f, '.json');
   if (!q) { fs.rmSync(f); changed = true; continue; }
   const at = Date.parse(q.at || 0) || 0;
   if (at > now) continue;                       // noch nicht fällig
-  fs.rmSync(f); changed = true;
-  if (sent[id] || now - at > 2 * 864e5) continue; // schon verschickt oder zu alt
-  sent[id] = now;
+  changed = true;
+  if (sent[id] || now - at > 2 * 864e5) { fs.rmSync(f); continue; } // schon verschickt oder zu alt
+  let again = false, reached = false;
   const to = Array.isArray(q.to) ? q.to : ['*'];
   for (const s of subs) {
     if (!to.includes('*') && !to.includes(s.m)) continue;
     if (q.not && q.not === s.m) continue;
     try {
-      const st = await send(s, q.p, q.ttl || 86400, !!q.urgent); n++;
+      const { st, why } = await send(s, q.p, q.ttl || 86400, !!q.urgent);
       if (st === 404 || st === 410) { fs.rmSync(s.f, { force: true }); console.log('Gerät abgemeldet'); }
-      else if (st >= 400) console.log('Push-Dienst antwortet', st);
-    } catch (e) { console.log('Fehler beim Senden', e.message); }
+      else if (st >= 400) { console.log('Push-Dienst antwortet', st, why); bad = { st, why }; if (st >= 500 || st === 429) again = true; }
+      else { n++; good++; reached = true; }
+    } catch (e) { console.log('Fehler beim Senden', e.message); bad = { st: 0, why: 'netz' }; again = true; }
   }
+  // Nur bei Störungen des Push-Dienstes später nochmal, und nie doppelt an Geräte, die es schon haben
+  if (again && !reached && now - at < 6 * 36e5) continue;
+  fs.rmSync(f); sent[id] = now;
 }
 for (const [k, t] of Object.entries(sent)) if (now - t > 14 * 864e5) { delete sent[k]; changed = true; }
 if (changed) fs.writeFileSync(sentF, JSON.stringify(sent));
+if (good || bad) fs.writeFileSync(path.join(D, 'status.json'), JSON.stringify({ at: now, ok: good, ...(bad || {}) })); // ohne Inhalte, damit die App Fehler zeigen kann
 console.log(n + ' Benachrichtigungen verschickt');
 }
 export { jwt };
