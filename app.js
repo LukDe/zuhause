@@ -132,6 +132,7 @@ function sync(){if(syncing)return syncing;
 const queue={};
 function save(c){queue[c]=(queue[c]||Promise.resolve()).then(()=>doSave(c)).catch(e=>{if(e.offline){syncErr='offline';header();if(Date.now()-offToast>60e3){offToast=Date.now();toast('Offline gespeichert – wird übertragen, sobald Internet da ist.')}}else toast(e.status===401?'Speichern abgelehnt: Zugangsschlüssel prüfen.':'Nicht übertragen – wird automatisch erneut versucht.')});return queue[c]}
 async function doSave(c,tries=0){
+ if(c.startsWith('priv:')&&!PKEY)return;
  const{k,aad,p}=await keyFor(c),old=Date.now()-60*864e5,items={};
  for(const[id,v]of Object.entries(DATA[c]||{}))if(!(v._del&&v._u<old))items[id]=v;
  if(c==='chat'){const ids=Object.keys(items).filter(k=>!items[k]._del).sort((a,b)=>(items[b].ts||0)-(items[a].ts||0));for(const k of ids.slice(2000))delete items[k]}
@@ -164,8 +165,13 @@ async function privOpen(pass,create){const msg=t=>{const e=$('#pv_msg');if(e)e.t
    msg('Lege an …');const salt=crypto.getRandomValues(new Uint8Array(16)),raw=await argon(pass,salt,64);await usePraw(raw);PRAW=raw;
    const r=await putFile(path,te.encode(JSON.stringify({v:1,kdf:'argon2id',salt:b64(salt),check:b64(await enc(te.encode('ok'),'pcheck',PKEY))})),'');FILES[path]=r.content.sha}
   if($('#pv_keep')?.checked)await idb.set('praw',await enc(PRAW,'praw'));
+  await loadCache(PRC());rebuild();
   await sync();toast('Privater Bereich offen');render();setTimeout(async()=>{autoSort();await rulesToPriv();await reimbFix()},300)}catch(e){msg('Das hat nicht geklappt.')}}
-async function privClose(){PKEY=PMAC=null;PRAW&&PRAW.fill(0);PRAW=null;for(const c of PCOLS)delete DATA['priv:'+c];await idb.set('praw',null);rebuild()}
+// Lokaler Stand aus dem Gerätespeicher, auch noch nicht Übertragenes
+async function loadCache(L){for(const c of L){try{const x=await idb.get('c:'+c);if(!x)continue;const{k,aad,p}=await keyFor(c);DATA[c]=JSON.parse(td.decode(await dec(x.bytes,aad,k))).items||{};if(x.sha)SHA[p]=x.sha;else delete SHA[p];if(x.pending)DIRTY.add(c)}catch{}}}
+const PRC=()=>PCOLS.map(c=>'priv:'+c);
+// Beim Schließen muss auch der Versionsstand weg, sonst gilt der leere Bereich beim nächsten Öffnen als aktuell
+async function privClose(){for(const c of PRC())await(queue[c]||0);if(PMAC)for(const c of PRC())delete SHA[(await keyFor(c)).p];PKEY=PMAC=null;PRAW&&PRAW.fill(0);PRAW=null;for(const c of PRC()){delete DATA[c];DIRTY.delete(c)}await idb.set('praw',null);rebuild()}
 
 /* ================= Arbeitskalender (vom GitHub-Job, mit öffentlichem Schlüssel verschlüsselt) ================= */
 let WORK=[],workSha=null;
@@ -3891,7 +3897,7 @@ async function startApp(){
  try{await loadToken()}catch{await idb.clear();location.reload();return}
  me=CFG.me||null;BR=CFG.branch||'main';
  try{const p=await idb.get('praw');if(p&&me){PRAW=await dec(p,'praw');await usePraw(PRAW)}}catch{PKEY=PMAC=null}
- for(const c of allCols()){try{const x=await idb.get('c:'+c);if(x){const{k,aad,p}=await keyFor(c);DATA[c]=JSON.parse(td.decode(await dec(x.bytes,aad,k))).items||{};if(x.sha)SHA[p]=x.sha;if(x.pending)DIRTY.add(c)}}catch{}}
+ await loadCache(allCols());
  try{const ex=await idb.get('lastSync');if(ex)lastSync=ex}catch{}
  try{chatRead=(await idb.get('chatRead:'+me))||0}catch{}
  try{NEWSAT=await idb.get('newsAt:'+me);if(!NEWSAT){NEWSAT=Date.now();await idb.set('newsAt:'+me,NEWSAT)}}catch{}
