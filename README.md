@@ -159,6 +159,12 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Ein Gerät, das Monate aus war, bringt Gelöschtes nicht zurück.
 - **Zugangsschlüssel erneuern:** neuen Schlüssel bei GitHub anlegen und auf einem Gerät eintragen, solange der alte noch gilt. Er geht verschlüsselt an die anderen Geräte. Ist er schon abgelaufen, reicht eine neue Einladung; Daten auf dem Gerät bleiben erhalten.
 
+## Hilfe in der App
+
+- In den ersten zehn Nutzungen steht auf jeder Seite ein **„i“**. Danach: Mehr → Hilfe und Fragen, dort lässt es sich auch dauerhaft einschalten. In der einfachen Ansicht bleibt es immer.
+- Die Antworten stecken in der App, passen zur Seite und funktionieren ohne Internet. Es wird keine KI und kein Dienst gefragt.
+- **Fragen und Tipps** gehen an eine Person im Raum (einstellbar) und liegen verschlüsselt im Daten-Repo. Alle im Raum können sie lesen. Alternativ lässt sich eine Frage über WhatsApp, Signal oder Mail teilen.
+
 ## Familienraum (freiwillig)
 
 Mehr → Familienraum. Ein eigener Raum für alle, die nicht im selben Haushalt leben: Geschwister, Eltern, Kinder, Wahlfamilie. Er hat ein **eigenes privates Daten-Repo, ein eigenes Passwort und eigene Mitglieder.** Nichts wandert von selbst zwischen Haushalt und Familienraum. Mehrere Räume sind möglich, zum Beispiel einer nur unter Geschwistern.

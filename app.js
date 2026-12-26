@@ -84,7 +84,7 @@ async function blob(sha,cache){if(cache){try{const c=await idb.get('b:'+sha);if(
 const putFile=(path,bytes,msg,sha)=>gh('/contents/'+path,{method:'PUT',body:JSON.stringify({message:'Update',content:b64(bytes),branch:BR,...(sha?{sha}:{})})});
 
 /* ================= Daten & Sync ================= */
-const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge','shophist','pincome','lists','todos','bizparts','health','acts','ready','cash','inbox','fam','mem','meter'];
+const COLS=['expenses','income','recurring','budgets','events','chores','goals','contracts','comments','shopping','meals','docs','pets','petLog','loans','accounts','vehicles','biz','assets','rules','chat','vorsorge','shophist','pincome','lists','todos','bizparts','health','acts','ready','cash','inbox','fam','mem','meter','help'];
 const PCOLS=['loans','accounts','vorsorge','budgets','expenses','pincome','biz','rules','lists','todos','bizparts','health','ready','cash','inbox'];            // dürfen privat sein (eigener Schlüssel)
 const ALL=['meta',...COLS];
 const S={hh:null};COLS.forEach(c=>S[c]=[]);
@@ -509,7 +509,7 @@ const V={};
 /* ================= Dienste von außen: Wetter (Bright Sky / DWD) und Produktnamen (Open Food Facts) =================
    Beides ist aus, bis es auf DIESEM Gerät eingeschaltet wird. Beim Wetter geht nur ein auf 0,1 Grad gerundeter Ort raus, beim Nachschlagen nur die Barcode-Nummer. */
 // Geräte-Einstellungen gelten je Raum, damit z. B. eine KI-Freigabe nie auf einen anderen Raum übergreift
-const lsK=k=>ROOM&&!['os','ger','gross','einf'].includes(k)?'r:'+ROOM+':'+k:k,lsG=k=>{try{return localStorage.getItem(lsK(k))}catch{return null}},lsS=(k,v)=>{try{v==null?localStorage.removeItem(lsK(k)):localStorage.setItem(lsK(k),v)}catch{}};
+const lsK=k=>ROOM&&!['os','ger','gross','einf','hlp','hln','hlt'].includes(k)?'r:'+ROOM+':'+k:k,lsG=k=>{try{return localStorage.getItem(lsK(k))}catch{return null}},lsS=(k,v)=>{try{v==null?localStorage.removeItem(lsK(k)):localStorage.setItem(lsK(k),v)}catch{}};
 const extGet=async(u,ms=9000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{return await fetch(u,{signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'})}finally{clearTimeout(t)}};
 const wxLoc=()=>{try{const x=JSON.parse(lsG('wx')||'null');return x&&isFinite(x.la)&&isFinite(x.lo)?x:null}catch{return null}};
 let WX=null,wxBusy=false,wxTry=0,wxOpen='';
@@ -598,7 +598,7 @@ V.start=()=>{if(isFam())return fStart();
  const t=ymd(new Date()),due=openChores().filter(c=>c.due&&c.due<=t);
  const now=Date.now(),evs=S.events.filter(e=>evEnd(e).getTime()>now).sort((x,y)=>evStart(x)-evStart(y)).slice(0,4);
  const fr=deadlines(),goals=S.goals.filter(g=>!g.done).slice(0,4),shop=S.shopping.filter(s=>!s.done&&inMain(s)),ms=S.meals.filter(x=>x.date===t);
- return tokStart()+payCard()+(stOn('week')?weekCard():'')+(stOn('news')?newsCard():'')+andTip()+(stOn('care')?careCard(14,true):'')
+ return tokStart()+hlStart()+payCard()+(stOn('week')?weekCard():'')+(stOn('news')?newsCard():'')+andTip()+(stOn('care')?careCard(14,true):'')
  +(stOn('wx')&&wxLoc()?wxCard():'')
  +(stOn('hobby')?hobStart():'')
  +(stOn('plan')?waCard()+plStart():'')
@@ -698,7 +698,7 @@ V.mehr=()=>{if(isFam())return fMehr();const it=(go,t,s)=>`<div class="row" data-
  +card('Notfall und Dokumente',it('notfall','🆘 Notfall','Notfallmodus, Absprachen, Dokumente und Krisen-Check')
   +it('ernstfall','🗂 Für den Ernstfall geregelt','Vollmachten, Testament, Nachlass, Vertretung in der Firma')
   +(mod('docs')?it('dokumente','Dokumente',`${S.docs.length} abgelegt`):''))
- +card('App und Daten',it('anpassen','🎛 Meine App einrichten','Bereiche, Startseite und dieses Gerät, nur für dich')
+ +card('App und Daten',it('fragen','ⓘ Hilfe und Fragen','Antworten zur Bedienung, Fragen und Tipps schicken')+it('anpassen','🎛 Meine App einrichten','Bereiche, Startseite und dieses Gerät, nur für dich')
   +it('haushalt','Haushalt & Einstellungen','Personen, Handy verbinden, Benachrichtigungen, Module, Sicherheit')
   +it('raeume','🌳 Familienraum',ROOMS().length?ROOMS().length+1+' Räume auf diesem Gerät':'Eltern, Geschwister, gemeinsames Haus: ein eigener, getrennter Raum')
   +it('ki','✨ KI-Freigabe','Du entscheidest, was eine KI sehen darf')
@@ -2048,7 +2048,7 @@ function fTodo(){const T0=fNow(),o=[];for(const d of fMine())o.push(fDecRow(d));
 // Einfache Ansicht: wenig, groß, mit Anrufen. Gilt nur auf diesem Gerät
 const fEinf=()=>lsG('einf')==='1';
 function fSimple(){const todo=fTodo(),T0=fNow(),tel=members().filter(m=>!m.left&&m.id!==me&&m.tel),now=Date.now(),ev=S.events.filter(e=>+evEnd(e)>now).sort((a,b)=>evStart(a)-evStart(b)).slice(0,2),bd=fBdays(14),msg=[...S.chat].sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,2).reverse(),kw=fOn('kinder')?fL('kw').filter(p=>memberById(p.kid)):[];
- return tokStart()+(todo.length?card('Für dich',todo.slice(0,3).join('')+(todo.length>3?`<p class="mute">Danach noch ${todo.length-3}.</p>`:'')):card('Schön, dass du da bist','<p style="margin:0">Gerade wartet nichts auf dich.</p>'))
+ return tokStart()+hlStart()+(todo.length?card('Für dich',todo.slice(0,3).join('')+(todo.length>3?`<p class="mute">Danach noch ${todo.length-3}.</p>`:'')):card('Schön, dass du da bist','<p style="margin:0">Gerade wartet nichts auf dich.</p>'))
  +(kw.length?card('Heute',kw.map(p=>`<p style="margin:0"><b>${esc(nm(p.kid))}</b> ist bei ${esc(kN(p,kAt(p,T0)))}.</p>`).join('')):'')
  +card('Nachrichten',(msg.length?msg.map(x=>`<div class="cm"><b>${esc(nm(x.by))}</b><p>${msgHTML((x.text||'📷').slice(0,200))}</p></div>`).join(''):'')+'<a class="btn" style="margin-top:10px" href="#chat">Nachricht schreiben</a>')
  +(tel.length?card('Anrufen',`<div class="obopts" style="margin:0">${tel.slice(0,8).map(m=>`<a class="btn ghost" href="tel:${fTel(m)}">📞 ${esc(m.name)}</a>`).join('')}</div>`):'')
@@ -2057,7 +2057,7 @@ function fSimple(){const todo=fTodo(),T0=fNow(),tel=members().filter(m=>!m.left&
  +'<p style="text-align:center"><button class="btn ghost" data-feinf="0">Alles anzeigen</button></p>'}
 function fStart(){if(fEinf())return fSimple();const T0=fNow(),todo=fTodo(),g=fOn('hilfe')?htGaps(7):[],now=Date.now(),ev=S.events.filter(e=>+evEnd(e)>now).sort((a,b)=>evStart(a)-evStart(b)).slice(0,4),bd=fBdays(30),un=unread(),on=Object.keys(FMOD).filter(fOn),kw=fOn('kinder')?fL('kw').filter(p=>memberById(p.kid)):[],others=members().filter(m=>!m.left&&m.id!==me),us=fOn('haus')?fL('ou').filter(u=>u.d1<=dAdd(T0,14)&&u.d2>=T0&&fG(u.ob)):[];
  const first=[others.length<1&&['Wer gehört dazu?','familie'],fOn('hilfe')&&!fL('hp').length&&['Wen unterstützt ihr?','hilfe'],fOn('kinder')&&!fL('kw').length&&['Wechselplan anlegen','kinder'],fOn('haus')&&!fL('ob').length&&['Haus oder Besitz eintragen','haus'],fOn('rat')&&!fL('dec').length&&!fL('top').length&&['Erstes Thema sammeln','rat']].filter(Boolean);
- return tokStart()+(todo.length?card('Für dich',todo.join('')):'')
+ return tokStart()+hlStart()+(todo.length?card('Für dich',todo.join('')):'')
  +(g.length?card('Wer kann einspringen?',g.slice(0,3).map(x=>`<div class="dayhead" style="margin-top:4px">${x.k===T0?'Heute':esc(fdl(pd(x.k)))}</div>`+htRow(x.t,x.k)).join('')+(g.length>3?`<a class="mute" href="#hilfe">und ${g.length-3} weitere</a>`:'')):'')
  +(kw.length?card('Heute',kw.map(p=>{const n=kNext(p,dAdd(T0,1));return `<div class="row" data-go="kinder">${dot(p.kid)}<div class="t"><b>${esc(nm(p.kid))} ist bei ${esc(kN(p,kAt(p,T0)))}</b><span>${n?'Wechsel '+esc(fd(n.k))+(p.time?', '+esc(p.time):''):''}</span></div>›</div>`}).join('')):'')
  +(ev.length||bd.length||us.length?card('Demnächst',bd.map(b=>`<div class="row" data-fmem="${esc(b.m.id)}"><span style="font-size:22px">🎂</span><div class="t"><b>${esc(b.m.name)} wird ${b.age}</b><span>${b.n===0?'heute':b.n===1?'morgen':esc(fdl(pd(b.d)))}</span></div></div>`).join('')+us.map(u=>`<div class="row" data-go="haus"><span style="font-size:22px">🏡</span><div class="t"><b>${esc(nm(u.who))}: ${esc(fG(u.ob).title)}</b><span>${esc(fd(u.d1))} bis ${esc(fd(u.d2))}</span></div></div>`).join('')+ev.map(evRow).join(''),' <a class="mute" href="#kalender">Kalender</a>'):'')
@@ -2069,7 +2069,7 @@ function fStart(){if(fEinf())return fSimple();const T0=fNow(),todo=fTodo(),g=fOn
 function fMehr(){const it=(go,t,s)=>`<div class="row" data-go="${go}"><div class="t"><b>${t}</b><span>${s}</span></div>›</div>`;return rCard()+card(esc(H().title||'Unser Raum'),Object.entries(FMOD).filter(([k])=>fOn(k)).map(([k,v])=>it(k,v[0]+' '+v[1],v[2])).join('')+it('listen','📝 Listen und Aufgaben','Packlisten, To-dos, wer macht was'))
  +(rHasHH()?'':card('Dein eigenes Zuhause',it('raeume','🏡 Eigener Haushalt','Zusätzlich zum Familienraum, ganz getrennt davon')))
  +card('Unterlagen',it('dokumente','📄 Dokumente','Gemeinsame Unterlagen, auch ohne Internet')+it('vertraege','📑 Verträge','Versicherungen, Strom, Dienste')+it('ernstfall','🗂 Für den Ernstfall geregelt','Vollmachten, wer Bescheid weiß, was wo liegt')+(ROOM!==nfRoom()?'':it('notfall','🆘 Notfall','Notfallmodus und Absprachen')))
- +card('App und Daten',it('familie','Personen und Raum','Wer dazugehört, was ihr braucht, wie ihr entscheidet')+it('haushalt','Einstellungen und Sicherheit','Handy verbinden, Passwort, Sicherung')+`<label class="chk" style="margin-top:8px"><input type="checkbox" data-fgross${lsG('gross')==='1'?' checked':''}> Größere Schrift auf diesem Gerät</label><div class="acts"><button class="btn ghost sm" data-feinf="${fEinf()?0:1}">${fEinf()?'Alles anzeigen':'Einfache Ansicht einschalten'}</button></div><p class="mute wxs">Einfache Ansicht: große Schrift, nur das Wichtigste, direkt anrufen. Gilt nur hier.</p>`)}
+ +card('App und Daten',it('fragen','ⓘ Hilfe und Fragen','Antworten zur Bedienung, Fragen und Tipps schicken')+it('familie','Personen und Raum','Wer dazugehört, was ihr braucht, wie ihr entscheidet')+it('haushalt','Einstellungen und Sicherheit','Handy verbinden, Passwort, Sicherung')+`<label class="chk" style="margin-top:8px"><input type="checkbox" data-fgross${lsG('gross')==='1'?' checked':''}> Größere Schrift auf diesem Gerät</label><div class="acts"><button class="btn ghost sm" data-feinf="${fEinf()?0:1}">${fEinf()?'Alles anzeigen':'Einfache Ansicht einschalten'}</button></div><p class="mute wxs">Einfache Ansicht: große Schrift, nur das Wichtigste, direkt anrufen. Gilt nur hier.</p>`)}
 function fQuick(){const b=(a,i,t)=>`<button class="qt" ${a}>${i}<b>${t}</b></button>`;return fHead('Schnell eintragen')+`<div class="qgrid">${b('data-qnew="events"','📅','Termin')}${fOn('rat')?b('data-ftop=""','💡','Thema')+b('data-fdnew','🗳','Abstimmen'):''}${fOn('hilfe')&&fL('hp').length?b('data-fht=""','🤝','Feste Aufgabe'):''}${fOn('geld')?b('data-qnew="expenses"','💶','Auslage'):''}${fOn('beitrag')?b('data-fbt=""','⚖️','Beitrag'):''}${fOn('erinnern')?b('data-fmm=""','📖','Erinnerung'):''}${b('data-qnew="chores"','☑️','Aufgabe')}${b('data-qnew="docs"','📄','Dokument')}<a class="qt" href="#chat">💬<b>Nachricht</b></a></div>`}
 
 /* ---- Raum gründen ---- */
@@ -2440,8 +2440,8 @@ async function rekey(){const msg=t=>{$('#rk_msg').textContent=t};const p=$('#rk_
  catch(e){KEY=oK;MAC=oM;msg('Abgebrochen – es wurde nichts Altes gelöscht. Bitte erneut versuchen.')}}
 
 /* ================= Render ================= */
-const T={start:'',gesundheit:'Gesundheit',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',ernstfall:'Ernstfall',hobbys:'Hobbys',anpassen:'Meine App',trennung:'Auszug & Trennung',willkommen:'Willkommen',woche:'Woche',ki:'KI-Freigabe',vorsorge:'Vorsorge',kompass:'Kompass',wohnen:'Wohnen',fair:'Wer macht was',familie:'Familie',rat:'Entscheiden',hilfe:'Unterstützen',kinder:'Zwei Zuhause',haus:'Haus und Besitz',beitrag:'Geben und Leihen',erinnern:'Familienbuch',raeume:'Räume',privat:'Mein Bereich',importe:'Importe',listen:'Planen'};
-const SUBV=['kompass','wohnen','rat','hilfe','kinder','haus','beitrag','erinnern','raeume','import','gesundheit','vorsorge','privat','importe','notfall','ernstfall','hobbys','anpassen','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
+const T={start:'',gesundheit:'Gesundheit',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',ernstfall:'Ernstfall',hobbys:'Hobbys',anpassen:'Meine App',trennung:'Auszug & Trennung',willkommen:'Willkommen',woche:'Woche',ki:'KI-Freigabe',vorsorge:'Vorsorge',kompass:'Kompass',wohnen:'Wohnen',fair:'Wer macht was',familie:'Familie',rat:'Entscheiden',hilfe:'Unterstützen',kinder:'Zwei Zuhause',haus:'Haus und Besitz',beitrag:'Geben und Leihen',erinnern:'Familienbuch',raeume:'Räume',privat:'Mein Bereich',importe:'Importe',listen:'Planen',fragen:'Hilfe'};
+const SUBV=['fragen','kompass','wohnen','rat','hilfe','kinder','haus','beitrag','erinnern','raeume','import','gesundheit','vorsorge','privat','importe','notfall','ernstfall','hobbys','anpassen','trennung','willkommen','vertraege','kredite','konten','anschaffungen','fahrzeuge','geschaefte','tiere','essen','dokumente','haushalt'];
 function header(){
  $('#htitle').textContent=KEY&&S.hh&&me?(view==='start'?'Hallo '+nm(me):T[view]||'Zuhause'):'Zuhause';
  fGross();{const n=$('nav a:nth-of-type(2)'),f=isFam();if(n&&n.dataset.v!==(f?'familie':'geld')){n.dataset.v=f?'familie':'geld';n.href=f?'#familie':'#geld';n.innerHTML=f?'<svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M2.5 20c0-4 2.4-6.5 5.5-6.5s5.5 2.500 5.500 6.500M15 14.200c3.500-.8 6.500 1.500 6.500 5.800"/></svg>Familie':'<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>Geld'}}
@@ -2451,7 +2451,7 @@ function header(){
  $('#hline').textContent=!S.hh||!KEY?'Verschlüsselt, privat, ohne App Store.':view==='start'?balText()+(gs.length?` · ${gs.length}× wäre jemand allein`:''):view==='geld'?balText():view==='kalender'?(deps().length?(gs.length?`${gs.length} Betreuungslücke(n) in 14 Tagen`:'In den nächsten 14 Tagen ist alles abgedeckt'):''):'';
  document.querySelectorAll('.seg').forEach(g=>{const o=g.querySelector('.on');if(o&&g.scrollWidth>g.clientWidth)g.scrollLeft=Math.max(0,o.offsetLeft-g.clientWidth/2+o.offsetWidth/2)});
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===view||(SUBV.includes(view)&&a.dataset.v==='mehr')||(['kalender','pflichten','listen','fair'].includes(view)&&a.dataset.v==='planen')));
- $('nav').classList.toggle('hide',!(KEY&&S.hh&&me&&phase==='app'))}
+ $('nav').classList.toggle('hide',!(KEY&&S.hh&&me&&phase==='app'));hlBtn()}
 // Eingaben überleben Hintergrund-Aktualisierungen: Wurde nicht gerade getippt/geklickt, stellt render() getippte Werte wieder her.
 let lastAct=0,lastView='',obMark='';
 ['click','submit','keydown'].forEach(ev=>document.addEventListener(ev,e=>{if(ev!=='keydown'||e.key==='Enter')lastAct=Date.now()},true));
@@ -2766,6 +2766,92 @@ async function completeChore(id){const c=S.chores.find(x=>x.id===id);if(!c)retur
  const n={...c};n.doneN={...(c.doneN||{})};n.doneN[me]=(n.doneN[me]||0)+1;n.last=ymd(new Date());n.lastBy=me;n.log=[...(c.log||[]).slice(-39),{d:n.last,w:me}];
  if(+c.every>0){const t=today();let d=pd(c.due||ymd(t));if(isNaN(d))d=new Date(t);do{d.setDate(d.getDate()+ +c.every)}while(d<=t);n.due=ymd(d);if(c.who==='wechsel')n.turn=(+c.turn||0)+1}else n.closed=true;
  toast(+c.every>0?'Erledigt – nächstes Mal '+fd(n.due):'Erledigt');await put('chores',id,n)}
+
+/* ================= Hilfe: „i“ auf dem Bildschirm, Antworten zur Seite, Fragen an eine Person im Raum =================
+   Die Antworten stecken in der App und funktionieren ohne Netz. Eine geschickte Frage liegt verschlüsselt im Raum wie jeder andere Eintrag. */
+const HLMAX=10,hlN=()=>+(lsG('hln')||0),hlOn=()=>{const f=lsG('hlp');return f==='1'||(f!=='0'&&(hlN()<=HLMAX||fEinf()))};
+// Eine Nutzung = App öffnen; Neuladen und Raumwechsel innerhalb einer halben Stunde zählen nicht mit
+function hlTick(){if(window.DEMO_SEED)return;const l=+(lsG('hlt')||0),n=Date.now();if(n-l<18e5&&n>=l)return;lsS('hlt',String(n));lsS('hln',String(Math.min(999,hlN()+1)))}
+// Seiten | 0 überall, 1 Haushalt, 2 Familienraum | Frage | Antwort | Suchwörter | Ziel
+const HELP=[
+['start mehr',0,'Wie trage ich etwas ein?','Unten in der Mitte auf das große <b>+</b> tippen und auswählen, was es ist.','neu hinzufügen anlegen eintragen plus erstellen'],
+['*',0,'Wie ändere oder lösche ich einen Eintrag?','Den Eintrag antippen. Dann erscheinen <b>Bearbeiten</b> und <b>Löschen</b>.','falsch korrigieren weg entfernen vertippt ändern'],
+['start chat',0,'Wie schreibe ich den anderen?','Oben rechts auf die <b>Sprechblase</b> tippen. Mit <b>@</b> sprichst du eine Person direkt an.','nachricht chat schreiben antworten foto','chat'],
+['start haushalt',0,'Wie bekomme ich Benachrichtigungen?',()=>`Unter <b>Mehr → ${isFam()?'Einstellungen und Sicherheit':'Haushalt & Einstellungen'} → Benachrichtigungen</b> auf „Auf diesem Gerät einschalten“ tippen.${osGet()==='ios'?' Auf dem iPhone geht das nur, wenn du die App über das Symbol auf dem Home-Bildschirm öffnest.':''}`,'push mitteilung klingelt erinnerung ton benachrichtigung','haushalt'],
+['start',0,'Kann ich etwas kaputt machen?','Nein, du kannst in Ruhe ausprobieren. Einträge lassen sich jederzeit ändern. Nur <b>Löschen</b> gilt sofort für alle.','angst fehler falsch ausprobieren'],
+['start mehr',2,'Die Schrift ist zu klein','Unter <b>Mehr</b> ganz unten „Größere Schrift“ anhaken. Oder dort die <b>Einfache Ansicht</b> einschalten: große Schrift, nur das Wichtigste, direkt anrufen.','groß lesen sehen einfach übersichtlich','mehr'],
+['geld start',1,'Wie trage ich eine Ausgabe ein?','Auf das große <b>+</b> tippen, Betrag eingeben und dazuschreiben, wofür. Die App teilt sie nach eurem Schlüssel auf und merkt sich den Topf.','bezahlt kosten geld kauf ausgabe betrag','geld'],
+['geld',1,'Wer schuldet wem etwas?','Unter <b>Geld</b> steht der Ausgleich. Dort siehst du, wer wem wie viel gibt, damit ihr quitt seid.','schulden ausgleich quitt zurückzahlen','geld'],
+['geld',1,'Eine Ausgabe gehört nur mir','Beim Eintragen im Formular „Privat – nur ich sehe das“ wählen. Dafür brauchst du einmal deinen eigenen Bereich mit eigenem Passwort.','privat geheim eigene nur ich','privat'],
+['geld',1,'Wie funktionieren die Töpfe?','Ein Topf ist ein Betrag im Monat für einen Zweck, etwa Lebensmittel. Unter <b>Geld → Töpfe</b> siehst du, wie viel noch übrig ist.','budget topf töpfe monat lebensmittel','geld:bud'],
+['geld start',1,'Wo ist die Einkaufsliste?','Unter <b>Geld → Einkauf</b>, oder über das große <b>+</b>. Abhaken, was im Korb ist. Abgehaktes räumt die App nach einigen Stunden weg.','einkaufen einkauf liste supermarkt abhaken','geld:ein'],
+['geld',1,'Kann ich den Kassenbon fotografieren?','Ja: großes <b>+</b>, dann <b>Bon scannen</b>. Prüf den Betrag, bevor du speicherst.','bon foto kassenzettel scannen quittung'],
+['geld',2,'Wie teilen wir gemeinsame Auslagen?','Großes <b>+</b>, dann <b>Auslage</b>. Die Kachel erscheint, wenn „Gemeinsame Kosten“ unter Personen und Raum eingeschaltet ist.','geld kosten bezahlt teilen auslage'],
+['kalender',0,'Wie trage ich einen Termin ein?','Großes <b>+</b>, dann <b>Termin</b>. Oder unter <b>Planen</b> auf „+ Termin“.','termin kalender datum geburtstag planen','kalender'],
+['kalender',0,'Termine in meinen Handy-Kalender?','Unter <b>Planen</b> ganz unten „Kalenderdatei erstellen“ antippen und öffnen. Nach Änderungen einfach neu erstellen.','google apple outlook export kalender datei ics','kalender'],
+['pflichten kalender',0,'Wie hake ich eine Aufgabe ab?','Auf den <b>Kreis</b> vor der Aufgabe tippen. Kommt sie regelmäßig, setzt die App den nächsten Tag selbst.','erledigt aufgabe pflicht putzen abhaken fertig','pflichten'],
+['listen',0,'Was sind Listen?','Checklisten für alles, was mehrere Punkte hat, etwa Packen oder Umzug. Zu finden unter <b>Planen → Listen</b>.','checkliste packliste todo packen urlaub','listen'],
+['rat start',2,'Wie stimmen wir ab?','Unter <b>Mehr → Entscheiden</b> ein Thema sammeln oder gleich zur Abstimmung stellen. Jede Person stimmt auf dem eigenen Handy ab.','abstimmung stimmen beschluss wählen ja nein','rat'],
+['familie',2,'Wie kommt jemand dazu?','Unter <b>Familie</b> auf „+ Person“, danach „Handy verbinden“. Wer kein Smartphone nutzt, kann trotzdem eingetragen sein.','einladen person neu hinzufügen oma bruder schwester','familie'],
+['haushalt',1,'Wie verbinde ich ein weiteres Handy?','Unter <b>Mehr → Haushalt & Einstellungen</b> auf „Handy verbinden“ und die Person wählen.','einladen neues handy tablet verbinden gerät','haushalt'],
+['raeume familie',2,'Kann ich auch meinen eigenen Haushalt führen?','Ja, unter <b>Mehr → Eigener Haushalt</b>. Er ist ganz getrennt: eigene Daten, eigenes Passwort. Niemand aus dem Familienraum sieht ihn.','eigener haushalt getrennt partner wohnung','raeume'],
+['raeume',0,'Wie wechsle ich zwischen Haushalt und Familie?','Unter <b>Mehr</b> stehen ganz oben deine Räume. Antippen genügt.','wechseln raum umschalten familie zuhause','raeume'],
+['privat kompass gesundheit',1,'Was sehen die anderen von mir?','Alles Gemeinsame sehen alle im Haushalt. Was in <b>deinem Bereich</b> liegt, ist mit deinem eigenen Passwort verschlüsselt und nur für dich lesbar.','datenschutz privat sehen geheim wer','privat'],
+['familie haushalt',2,'Wer sieht, was ich eintrage?','Alle in diesem Raum sehen alles, was darin steht. Dein eigener Haushalt ist davon getrennt.','datenschutz privat sehen geheim wer'],
+['haushalt',0,'Wo liegen unsere Daten?','Verschlüsselt auf euren Handys und in eurem eigenen privaten Speicher bei GitHub. Lesen können sie nur Geräte, die ihr verbunden habt.','datenschutz sicher server cloud github speicher'],
+['gesundheit',1,'Wie kommen Werte von Uhr oder Waage hinein?','Unter <b>Mehr → Meine App einrichten → Gesundheitswerte</b> führt dich „Anleitung ansehen“ für dein Gerät durch. Von Hand geht es immer.','uhr watch garmin waage schritte puls gewicht','gesundheit'],
+['kompass',1,'Was macht der Kompass?','Er rechnet vor, ob dein Geld reicht, und hilft bei größeren Entscheidungen. Nur du siehst ihn.','vorschau reicht geld entscheidung sparen','kompass'],
+['*',0,'Geht das auch ohne Internet?','Ja. Du kannst alles ansehen und eintragen. Oben steht dann „wartet auf Übertragung“, und sobald Netz da ist, bekommen es die anderen.','offline netz funkloch übertragung wartet internet'],
+['*',0,'Ich sehe nicht, was andere eingetragen haben','App kurz schließen und neu öffnen, dann holt sie alles Neue. Prüf auch, ob oben „offline“ steht.','aktualisieren fehlt neu laden sync abgleich'],
+['unlock lockset',0,'Ich habe meine PIN vergessen','Nach zehn falschen Versuchen setzt sich nur dieses Gerät zurück. Die gemeinsamen Daten bleiben erhalten. Lass dir danach eine neue Einladung schicken.','pin vergessen entsperren face id gesperrt passwort'],
+['haushalt',0,'Mein Handy ist weg','Sag sofort der Person Bescheid, die euren Raum eingerichtet hat. Sie erneuert den Zugangsschlüssel und ändert das Passwort. Auf ein neues Handy kommst du mit einer neuen Einladung.','verloren gestohlen diebstahl handy weg neues'],
+['ob',0,'Ich habe eine Einladung bekommen','Den Link in der Nachricht antippen und der Anleitung folgen. Den Code mit zwölf Ziffern bekommst du am Telefon. Die Einladung gilt drei Tage.','link code einladung beitreten nachricht'],
+['ob',0,'Brauche ich ein Konto?','Nein, wenn dich jemand einlädt. Nur wer einen neuen Haushalt oder Raum gründet, braucht ein kostenloses Konto bei GitHub.','anmelden registrieren github konto email'],
+['ob',0,'Wie kommt die App auf meinen Bildschirm?',()=>osGet()==='ios'?'In Safari auf <b>Teilen</b> tippen, dann „Zum Home-Bildschirm“ und „Hinzufügen“. Danach die App über das neue Symbol öffnen.':'Im Browser-Menü (⋮) „App installieren“ oder „Zum Startbildschirm“ wählen.','installieren symbol home bildschirm app store'],
+['ob',0,'Kostet das etwas?','Nein.','preis kosten abo bezahlen gratis'],
+['ob lockset',0,'Wofür ist die PIN?','Sie schützt die App auf diesem Handy. Du legst sie selbst fest, die anderen kennen sie nicht.','pin sperre face id code festlegen'],
+['notfall',0,'Was macht der Notfallmodus?','Ein dunkler, einfacher Bildschirm mit Notrufen, Anleitungen und euren Absprachen. Er läuft auch ohne Internet. Im Ernstfall zuerst <b>112</b> anrufen.','notfall sos hilfe 112 krise strom','notfall']];
+let HLQ='',HLK='f',HLA='';
+const hlPage=()=>phase==='unlock'||phase==='lockset'?phase:!KEY||!S.hh||!me?'ob':view;
+const hlAll=()=>{const p=hlPage(),out=p==='ob'||p==='unlock'||p==='lockset',f=isFam()?2:1;return HELP.map((h,i)=>({i,v:h[0].split(' '),q:h[2],a:typeof h[3]==='function'?h[3]():h[3],k:h[4],go:(h[5]||'').split(':')[0],gs:(h[5]||'').split(':')[1],s:h[1]})).filter(h=>out?h.v.includes(p)||(p!=='ob'&&h.v.includes('*')&&/Internet/.test(h.q)):!h.v.includes('ob')&&(!h.s||h.s===f)&&(!h.go||V[h.go]))};
+const hlNorm=s=>String(s).toLowerCase().replace(/<[^>]*>/g,' ').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').split(/[^a-z0-9]+/).filter(w=>w.length>2);
+const HLSTOP=new Set('wie was wer wen wem ich kann man das die der den dem ein eine einen mein meine und oder ist sind mir mich nicht geht gehts wo hier bei auf aus mit von fuer zum zur hat habe haben soll muss app bitte denn auch noch mal sich etwas'.split(' '));
+function hlFind(t){const W=hlNorm(t).filter(w=>!HLSTOP.has(w));if(!W.length)return[];const hit=(w,x)=>w===x?3:w.length>3&&x.length>3&&(x.startsWith(w)||w.startsWith(x))?2:w.length>4&&x.length>4&&x.slice(0,5)===w.slice(0,5)?1:0;
+ return hlAll().map(h=>{const K=[...hlNorm(h.q).filter(w=>!HLSTOP.has(w)),...hlNorm(h.k)],A=hlNorm(h.a);let n=0;for(const w of W)n+=Math.max(...K.map(x=>hit(w,x)*3),...A.map(x=>hit(w,x)),0);return{...h,n}}).filter(h=>h.n>=5).sort((a,b)=>b.n-a.n).slice(0,4)}
+const hlItem=(h,o)=>`<details class="hlq"${o?' open':''}><summary>${h.q}</summary><p>${h.a}</p>${h.go&&h.go!==view&&KEY&&phase==='app'?`<a class="btn ghost sm" href="#${h.go}"${h.gs?` data-gsl="${h.gs}"`:''} style="margin-bottom:10px">Dorthin</a>`:''}</details>`;
+const hlTo=()=>{const L=members().filter(m=>!m.left&&!m.na);return L.find(m=>m.id===S.hh?.helpTo)?.id||L.find(m=>m.kind!=='child')?.id||''};
+const hlRes=()=>{const Q=HLQ.trim(),R=Q?hlFind(Q):[];if(Q.length>2)return (R.length?R.map((h,i)=>hlItem(h,i===0)).join(''):'<p class="mute">Dazu habe ich keine fertige Antwort.</p>');
+ const p=hlPage(),A=hlAll(),L=[...A.filter(h=>h.v.includes(p)),...A.filter(h=>h.v.includes('*'))].slice(0,5);return `<p class="mute wxs" style="margin:0 0 4px">${p==='ob'?'Oft gefragt':'Passend zu dieser Seite'}</p>`+L.map(h=>hlItem(h)).join('')};
+const hlCan=()=>!!(KEY&&S.hh&&me&&loaded&&hlTo()&&hlTo()!==me);
+const hlForm=()=>{const n=hlCan()?nm(hlTo()):'';return `<div class="form"><label class="fld"><span>Was möchtest du wissen?</span><textarea class="inl" id="hl_q" rows="2" style="width:100%" placeholder="z. B. Wie hake ich etwas ab?">${esc(HLQ)}</textarea></label></div><div id="hl_r" aria-live="polite">${hlRes()}</div>
+ <div class="note" id="hl_s"><b>${n?'Lieber '+esc(n)+' fragen?':'Lieber jemanden fragen?'}</b><div class="seg" style="margin:8px 0">${[['f','Frage'],['t','Tipp oder Wunsch']].map(([k,l])=>`<button type="button" data-hlk="${k}" class="${HLK===k?'on':''}" aria-pressed="${HLK===k}">${l}</button>`).join('')}</div>
+ <div class="acts">${n?`<button class="btn" data-hlsend>An ${esc(n)} schicken</button>`:''}<button class="btn${n?' ghost':''}" data-hlshare>Per Nachricht schicken</button></div><p class="mute wxs" style="margin-bottom:0">Schreib oben ins Feld. Mitgeschickt werden nur die Seite und dein Gerätetyp. ${n?'In der App sehen alle im Raum Frage und Antwort. ':''}Bitte nie Passwörter, Schlüssel oder Codes hineinschreiben.</p></div>`};
+function hlOpen(){HLQ='';openSheet(invHead('ⓘ Hilfe')+hlForm()+(KEY&&S.hh&&me?`<div class="acts"><a class="btn ghost sm" href="#fragen" data-close>Alle Antworten</a><button class="btn ghost sm" data-hloff>„i“ ausblenden</button></div><p class="mute wxs">Du findest die Hilfe immer unter <b>Mehr → Hilfe und Fragen</b>.</p>`:''))}
+const hlWhere=()=>{const p=hlPage();return p==='ob'?'Einrichtung':p==='unlock'||p==='lockset'?'Sperre':T[p]||'Start'};
+function hlTake(){const t=($('#pan #hl_q')||$('#hl_q'))?.value.trim()||'';if(t.length<3){toast('Bitte zuerst oben ins Feld schreiben.');($('#pan #hl_q')||$('#hl_q'))?.focus();return ''}if(/github_pat_|gh[pousr]_\w{20}/.test(t)){toast('Darin steht ein Zugangsschlüssel. Bitte herausnehmen.');return ''}return t.slice(0,1500)}
+async function hlSend(){const t=hlTake(),to=hlTo();if(!t||!hlCan())return;const id=uid(),w=hlWhere();HLQ='';const tip=HLK==='t';const f=$('#main #hl_q');if(f)f.value='';closeSheet();const P=put('help',id,{q:t,k:HLK,w,os:OSN[osGet()]||'',by:me,to,ts:Date.now()});toast(tip?`Danke! ${nm(to)} sieht deinen Tipp.`:`Geschickt. Die Antwort von ${nm(to)} erscheint auf deiner Startseite.`);HLK='f';await P;pushNow('hf-'+id,[to],(tip?'💡 Tipp von ':'❓ Frage von ')+nm(me),t.slice(0,140),'./#fragen','chat')}
+async function hlShare(){const t=hlTake();if(!t)return;const x=`${HLK==='t'?'Tipp':'Frage'} zur Zuhause-App (${hlWhere()}, ${OSN[osGet()]||'Handy'}):\n${t}`;if(navigator.share)try{await navigator.share({text:x});return}catch(e){if(e?.name==='AbortError')return}try{await navigator.clipboard.writeText(x);toast('Kopiert. Füg es in eine Nachricht ein.')}catch{toast('Kopieren geht hier nicht.')}}
+const hlSeen=()=>{try{return JSON.parse(lsG('hls')||'[]')}catch{return[]}},hlSee=L=>{const s=hlSeen(),n=L.filter(i=>!s.includes(i));if(n.length)lsS('hls',JSON.stringify([...s,...n].slice(-200)))};
+const hlOpenQ=()=>S.help.filter(x=>x.to===me&&!x.a&&!x.done).sort((a,b)=>(a.ts||0)-(b.ts||0)),hlNew=()=>{const s=hlSeen();return S.help.filter(x=>x.by===me&&x.a&&!s.includes(x.id))};
+const hlRow=x=>`<div class="cm"><b>${x.k==='t'?'💡':'❓'} ${esc(nm(x.by))}</b> <span class="mute wxs">${esc([x.w,x.os,fd(ymd(new Date(x.ts||0)))].filter(Boolean).join(' · '))}</span><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.q)}</p>${x.a?`<div class="note" style="margin:6px 0"><b>${esc(nm(x.ab))}:</b> <span style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.a)}</span></div>`:x.done?'<p class="mute wxs">Gesehen ✓</p>':x.to!==me?`<p class="mute wxs">Wartet auf ${esc(nm(x.to))}.</p>`:''}<div class="acts" style="margin:4px 0 0">${x.to===me||x.ab===me?`<button class="btn ${x.a||x.done?'ghost ':''}sm" data-hlans="${esc(x.id)}">${x.a?'Antwort ändern':'Antworten'}</button>${!x.a&&!x.done?`<button class="btn ghost sm" data-hldone="${esc(x.id)}">Gesehen</button>`:''}`:''}${x.by===me||x.to===me?`<button class="btn ghost sm" data-hldel="${esc(x.id)}">Löschen</button>`:''}</div></div>`;
+function hlStart(){const O=hlOpenQ(),N=hlNew();return (N.length?card('Antwort für dich',N.map(x=>`<div class="cm"><p class="mute" style="margin:0">${esc(x.q.slice(0,160))}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0"><b>${esc(nm(x.ab))}:</b> ${esc(x.a)}</p></div>`).join('')+'<div class="acts"><button class="btn sm" data-hlok>Verstanden</button></div>'):'')+(O.length?card(`Fragen zur App (${O.length})`,O.slice(0,3).map(hlRow).join('')+(O.length>3?'<a class="mute" href="#fragen">Alle ansehen</a>':'')):'')}
+function hlAns(id){const x=S.help.find(y=>y.id===id);if(!x)return;HLA=id;openSheet(invHead(x.k==='t'?'Auf den Tipp antworten':'Frage beantworten')+`<p class="mute" style="margin-top:0">${esc(nm(x.by))} · ${esc(x.w||'')} · ${esc(x.os||'')}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere"><b>${esc(x.q)}</b></p><div class="form"><label class="fld"><span>Deine Antwort</span><textarea class="inl" id="hl_a" rows="4" style="width:100%">${esc(x.a||'')}</textarea></label></div><div class="acts"><button class="btn" data-hlsave>Antworten</button></div><p class="mute wxs">Alle im Raum können die Antwort unter „Hilfe und Fragen“ nachlesen.</p>`)}
+async function hlSave(){const x=(DATA.help||{})[HLA],a=$('#hl_a')?.value.trim();if(!x||x._del)return closeSheet();if(!a){toast('Bitte eine Antwort schreiben.');return}const id=HLA;closeSheet();const P=put('help',id,{...x,a,ab:me,at:Date.now(),done:1});toast('Antwort geschickt');await P;if(x.by!==me)pushNow('ha-'+id+'-'+Date.now().toString(36),[x.by],'💬 Antwort von '+nm(me),a.slice(0,140),'./#fragen','chat')}
+V.fragen=()=>{hlSee(hlNew().map(x=>x.id));const L=[...S.help].sort((a,b)=>(b.ts||0)-(a.ts||0)),O=hlOpenQ(),R=L.filter(x=>!O.includes(x)),to=hlTo();
+ return (O.length?card(`Offen für dich (${O.length})`,O.map(hlRow).join('')):'')+card('Hilfe',hlForm())+(R.length?card('Fragen und Tipps aus eurem Raum',R.slice(0,60).map(hlRow).join('')):'')
+ +card('Alle Antworten',hlAll().map(h=>hlItem(h)).join(''))
+ +card('Einstellungen',`<label class="chk"><input type="checkbox" data-hlshow${hlOn()?' checked':''}> „i“ auf diesem Gerät immer zeigen</label><label class="fld" style="margin-top:12px"><span>Fragen zur App gehen an</span><select class="inl" data-hlto>${members().filter(m=>!m.left&&!m.na).map(m=>`<option value="${esc(m.id)}"${m.id===to?' selected':''}>${esc(m.name)}</option>`).join('')}</select></label><p class="mute wxs">Das gilt für alle im Raum. Am besten die Person, die sich mit der App auskennt.</p>`)};
+function hlBtn(){const b=$('#hlpb');if(!b)return;const on=hlOn();const off=!on||(view==='fragen'&&!!KEY);b.classList.toggle('hide',off);document.body.classList.toggle('hlp',!off);b.classList.toggle('up',view==='chat'&&!!KEY);b.classList.toggle('lone',$('nav').classList.contains('hide'));b.innerHTML=hlN()<=3?'<i>i</i><span>Fragen?</span>':'<i>i</i>'}
+const HKEY=new Set(['hlp','hlk','hlsend','hlshare','hloff','hlok','hlans','hldone','hldel','hlsave']);
+async function hClick(d){
+ if('hlp' in d)return hlOpen();if('hlk' in d){HLK=d.hlk;document.querySelectorAll('[data-hlk]').forEach(b=>{const o=b.dataset.hlk===HLK;b.classList.toggle('on',o);b.setAttribute('aria-pressed',o)});return}
+ if('hlsend' in d)return hlSend();if('hlshare' in d)return hlShare();if('hlans' in d)return hlAns(d.hlans);if('hlsave' in d)return hlSave();
+ if('hloff' in d){lsS('hlp','0');closeSheet();hlBtn();toast('Ausgeblendet. Du findest die Hilfe unter „Mehr“.');return}
+ if('hlok' in d){hlSee(hlNew().map(x=>x.id));render();return}
+ if('hldone' in d){const x=(DATA.help||{})[d.hldone];if(x&&!x._del)await put('help',d.hldone,{...x,done:1});return}
+ if('hldel' in d){const x=(DATA.help||{})[d.hldel];if(x&&!x._del&&confirm('Für alle löschen?'))await del('help',d.hldel)}}
+document.addEventListener('input',e=>{if(e.target.id!=='hl_q')return;HLQ=e.target.value;const r=e.target.closest('#pan,#main')?.querySelector('#hl_r');if(r)r.innerHTML=hlRes()});
+document.addEventListener('change',e=>{const el=e.target;if(!el.matches)return;if(el.matches('[data-hlshow]')){lsS('hlp',el.checked?'1':'0');hlBtn()}else if(el.matches('[data-hlto]')){el.blur();put('meta','household',{...S.hh,helpTo:el.value}).then(()=>toast('Gespeichert'))}});
 
 /* ================= Einrichtungs-Guide ================= */
 /* ---- Einladung per QR-Code: Code 1 ist nur die Web-Adresse, Code 2 enthält den Zugang.
@@ -3524,6 +3610,7 @@ document.addEventListener('click',async e=>{
  if(e.target.id==='sheet'){closeSheet();return}
  let t=e.target;while(t&&t!==document.body&&!(t.dataset&&Object.keys(t.dataset).some(k=>!['k','ph','ty','pk','ok','mid','keep'].includes(k))))t=t.parentElement;if(!t||t===document.body)return;const d=t.dataset;
  if(e.target.closest?.('a[href^="tel:"]')||('fmm' in d&&e.target.closest('.ph')))return;
+ if(Object.keys(d).some(k=>HKEY.has(k))){await hClick(d);return}
  if(Object.keys(d).some(k=>WKEY.has(k))){await wClick(d);return}
  if(Object.keys(d).some(k=>KKEY.has(k))){await kClick(d,t);return}
  if(Object.keys(d).some(k=>FKEY.has(k))){await fClick(d,t);return}
@@ -3939,7 +4026,7 @@ async function startApp(){
  await sync();startPolling();reimbFix()}
 let hiddenAt=0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(VAULT&&VAULT.mode!=='plain'&&KEY&&hiddenAt&&Date.now()-hiddenAt>10*60e3)location.reload()});
-(async()=>{
+(async()=>{hlTick();
  if(!window.DEMO_SEED&&NFS().on&&location.search!=='?haushalt'){location.replace('notfall.html');return}
  if(window.DEMO_SEED){KEY={};MAC={};CFG={repo:'vorschau',branch:'main'};VAULT={mode:'demo'};DATA=window.DEMO_SEED();me=DATA.meta.household.members[0].id;CFG.me=me;FILES['pub.json']='-';loaded=true;lastSync=Date.now();
   save=async()=>{};upload=async()=>{toast('In der Vorschau werden keine Fotos gespeichert.');return null};privOpen=async()=>toast('Der private Bereich geht in der Vorschau nicht.');rebuild();route();return}
