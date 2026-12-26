@@ -152,6 +152,13 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - **Ohne Internet funktioniert alles.** Die App selbst, eure Daten und die Belegerkennung liegen (verschlüsselt) auf dem Handy. Neue Einträge, Fotos und Bons werden lokal verschlüsselt zwischengespeichert und automatisch übertragen, sobald wieder Netz da ist. Oben steht dann „… wartet auf Übertragung“.
 - **Im Hintergrund aktualisieren:** Unter Android (Chrome, als App installiert) holt die App ab und zu selbst neue Daten, wie oft entscheidet das System. Das geht nur ohne Gerätesperre, denn mit Sperre liegt der Schlüssel absichtlich nirgends offen. Auf dem iPhone erlaubt Apple Web-Apps keine Hintergrund-Aktualisierung. Dort gleicht die App sofort beim Öffnen ab.
 
+## Abgleich zwischen den Geräten
+
+- Jedes Gerät arbeitet mit einer eigenen verschlüsselten Kopie, auch ohne Internet, und gleicht später ab.
+- **Gleichzeitige Änderungen** werden gegen die letzte gemeinsame Fassung zusammengeführt, Feld für Feld. Nur wenn zwei dasselbe Feld ändern, gewinnt die spätere Änderung. Zusammengehörige Felder (etwa Betrag und Anteile) werden nie gemischt.
+- Ein Gerät, das Monate aus war, bringt Gelöschtes nicht zurück.
+- **Zugangsschlüssel erneuern:** neuen Schlüssel bei GitHub anlegen und auf einem Gerät eintragen, solange der alte noch gilt. Er geht verschlüsselt an die anderen Geräte. Ist er schon abgelaufen, reicht eine neue Einladung; Daten auf dem Gerät bleiben erhalten.
+
 ## Familienraum (freiwillig)
 
 Mehr → Familienraum. Ein eigener Raum für alle, die nicht im selben Haushalt leben: Geschwister, Eltern, Kinder, Wahlfamilie. Er hat ein **eigenes privates Daten-Repo, ein eigenes Passwort und eigene Mitglieder.** Nichts wandert von selbst zwischen Haushalt und Familienraum. Mehrere Räume sind möglich, zum Beispiel einer nur unter Geschwistern.

@@ -90,7 +90,25 @@ const ALL=['meta',...COLS];
 const S={hh:null};COLS.forEach(c=>S[c]=[]);
 let DATA={},SHA={},FILES={},syncing=null,lastSync=0,syncErr='',me=null,loaded=false;
 let PKEY=null,PMAC=null,PRAW=null;
-const merge=(loc,rem)=>{const o={...rem};for(const[id,r]of Object.entries(loc||{}))if(!o[id]||(o[id]._u||0)<(r._u||0))o[id]=r;return o};
+/* Zusammenführen mit gemeinsamer Ausgangsfassung (Drei-Wege): Haben zwei Geräte denselben Eintrag geändert, bleiben beide Änderungen, solange sie verschiedene Felder betreffen.
+   Nur beim selben Feld gewinnt die spätere. Felder, die zusammengehören, werden nie gemischt. */
+const GRP={expenses:[['amount','shares','split','paidBy','cats','kw','settle','acc']],events:[['d1','t1','d2','t2','allday']],shopping:[['done','logged']],chores:[['last','lastBy','due','log','doneN']],contracts:[['cost','interval','first','share','shares']],fam:[['res','st']],todos:[['done','doneBy','doneAt']]};
+const isO=x=>!!x&&typeof x==='object'&&!Array.isArray(x),jq=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
+function mgV(b,l,r,late){if(jq(l,r))return r;if(jq(l,b))return r;if(jq(r,b))return l;if(isO(l)&&isO(r))return mgO(isO(b)?b:{},l,r,late);
+ if(Array.isArray(l)&&Array.isArray(r)){const B=Array.isArray(b)?b:[],id=x=>isO(x)&&x.id!=null;if([...l,...r,...B].every(id)){const M=L=>new Map(L.map(x=>[x.id,x])),mb=M(B),ml=M(l),mr=M(r),o=[],A=late?l:r,Z=late?r:l;for(const x of[...A,...Z.filter(y=>!(late?ml:mr).has(y.id))]){const L=ml.get(x.id),R=mr.get(x.id),b0=mb.get(x.id);if(L&&R)o.push(mgV(b0,L,R,late));else if(!b0||!jq(L||R,b0))o.push(L||R)}return o}
+  if([...l,...r,...B].every(x=>typeof x==='string')){const s=new Set(r),bs=new Set(B),ls=new Set(l);for(const x of l)if(!bs.has(x))s.add(x);for(const x of B)if(!ls.has(x))s.delete(x);return[...s]}}
+ return late?l:r}
+function mgO(b,l,r,late,G=[]){const o={},K=new Set([...Object.keys(r),...Object.keys(l)]),done=new Set();for(const g of G){const ch=x=>g.some(k=>!jq(x[k],b[k])),w=ch(l)&&ch(r)?(late?l:r):ch(l)?l:r;for(const k of g){done.add(k);if(k in w)o[k]=w[k]}}for(const k of K){if(done.has(k))continue;const v=mgV(b[k],l[k],r[k],late);if(v!==undefined)o[k]=v}return o}
+function merge3(c,loc,rem,base){const o={},C=c.replace('priv:','');loc=loc||{};for(const id of new Set([...Object.keys(rem),...Object.keys(loc)])){const l=loc[id],r=rem[id],b=base[id];
+  if(!l){o[id]=r;continue}if(!r){if(b&&jq(l,b))continue;o[id]=l;continue}
+  if(jq(l,r)||(b&&jq(l,b))){o[id]=r;continue}if(b&&jq(r,b)){o[id]=l;continue}
+  const late=(l._u||0)>(r._u||0);if(l._del||r._del){const sw=l._sw?l:r._sw?r:null,k=sw===l?r:l;o[id]=sw&&!k._del?(!k.done&&(b&&!b._del?b.done:num(k._u)>num(sw._u))?k:sw):late?l:r;continue} // _sw: automatisch aufgeräumt; nur ein bewusst zurückgenommenes Häkchen holt den Eintrag zurück
+  const m=mgO(b&&!b._del?b:{},l,r,late,GRP[C]);m._u=Math.max(l._u||0,r._u||0)+1;m._by=(late?l:r)._by;if(m._by===undefined)delete m._by;o[id]=m}return o}
+// BASE: zuletzt mit dem Daten-Repo abgeglichene Fassung je Sammlung (Text), SYB: dieselbe verschlüsselt, damit sie einen Neustart ohne Netz übersteht
+const BASE={},SYB={};
+const baseOf=c=>{try{return BASE[c]?JSON.parse(BASE[c]).items||{}:{}}catch{return{}}};
+// Versionen, die schon einmal aktuell waren: GitHub liefert kurz nach dem Speichern manchmal noch die alte Liste
+const SEEN={},seen=(p,s)=>{(SEEN[p]=SEEN[p]||new Set()).add(s);SHA[p]=s};
 const allCols=()=>PKEY?[...ALL,...PCOLS.map(c=>'priv:'+c)]:ALL;
 async function keyFor(c){if(c.startsWith('priv:')){const l='priv/'+me+'/'+c.slice(5);return{k:PKEY,aad:l,p:await pname(l,PMAC)}}return{k:KEY,aad:'data/'+c,p:await pname('data/'+c)}}
 function rebuild(){FKC=null;
@@ -109,9 +127,9 @@ async function pull(){
  let ch=false;
  if(CFG.saltSha&&m['salt.json']!==CFG.saltSha){phase='rekeyed';render();return}
  for(const c of allCols()){const{k,aad,p}=await keyFor(c),sha=m[p];
-  if(sha&&sha!==SHA[p]){const bytes=await blob(sha);const items=JSON.parse(td.decode(await dec(bytes,aad,k))).items||{};DATA[c]=merge(DATA[c],items);SHA[p]=sha;ch=true;idb.set('c:'+c,{sha,bytes}).catch(()=>{})}
+  if(sha&&sha!==SHA[p]&&!(SHA[p]&&SEEN[p]?.has(sha))){const bytes=await blob(sha),tx=td.decode(await dec(bytes,aad,k)),items=JSON.parse(tx).items||{};if(SHA[p]&&SEEN[p]?.has(sha))continue;DATA[c]=merge3(c,DATA[c],items,baseOf(c));BASE[c]=tx;SYB[c]=bytes;seen(p,sha);ch=true;if(!DIRTY.has(c))idb.set('c:'+c,{sha,bytes}).catch(()=>{})}
   if(!sha&&SHA[p])delete SHA[p]}
- if(await loadWork())ch=true;
+ if(await loadWork())ch=true;tokAdopt();
  const firstLoad=!loaded;lastSync=Date.now();syncErr='';loaded=true;
  setTimeout(flushOffline,50);setTimeout(prefetchImportant,1500);idb.set('lastSync',lastSync).catch(()=>{});saveBgPaths();
  if(ch)rebuild();else if(firstLoad)render();else header();
@@ -127,8 +145,9 @@ function bookAuto(){const ch={expenses:0,income:0};const add=(col,id,v)=>{if((DA
  for(const c of S.contracts){if(!c.book||!memberById(c.payer))continue;steps(c.first,c.interval,0,d=>add('expenses','con-'+c.id+'-'+ymd(d).slice(0,7),{title:c.title,amount:c.cost,date:ymd(d),paidBy:c.payer,split:c.share||'key',shares:c.shares,cat:c.cat||'',biz:c.biz||'',note:'Vertrag',con:c.id}))}
  for(const l of S.loans){if(l._priv||!l.book||!memberById(l.payer))continue;steps(l.first,l.interval||1,0,d=>add('expenses','loan-'+l.id+'-'+ymd(d).slice(0,7),{title:'Rate: '+l.title,amount:l.rate,date:ymd(d),paidBy:l.payer,split:l.share||'key',shares:l.shares,cat:'',biz:l.biz||'',note:'Kredit',loan:l.id}))}
  if(ch.expenses||ch.income){rebuild();if(ch.expenses)save('expenses');if(ch.income)save('income')}}
+let PQ=Promise.resolve();const pullS=()=>PQ=PQ.catch(()=>{}).then(pull);
 function sync(){if(syncing)return syncing;
- syncing=pull().catch(e=>{syncErr=e.status===401?'Zugangsschlüssel ungültig oder abgelaufen':e.status===404||e.status===403?'Kein Zugriff aufs Daten-Repo':e.name==='OperationError'?'Daten passen nicht zum Schlüssel':'offline';header()}).finally(()=>{syncing=null});return syncing}
+ syncing=pullS().catch(e=>{syncErr=e.status===401?'Zugangsschlüssel ungültig oder abgelaufen':e.status===404||e.status===403?'Kein Zugriff aufs Daten-Repo':e.name==='OperationError'?'Daten passen nicht zum Schlüssel':'offline';header()}).finally(()=>{syncing=null});return syncing}
 const queue={};
 function save(c){queue[c]=(queue[c]||Promise.resolve()).then(()=>doSave(c)).catch(e=>{if(e.offline){syncErr='offline';header();if(Date.now()-offToast>60e3){offToast=Date.now();toast('Offline gespeichert – wird übertragen, sobald Internet da ist.')}}else toast(e.status===401?'Speichern abgelehnt: Zugangsschlüssel prüfen.':'Nicht übertragen – wird automatisch erneut versucht.')});return queue[c]}
 async function doSave(c,tries=0){
@@ -136,11 +155,23 @@ async function doSave(c,tries=0){
  const{k,aad,p}=await keyFor(c),old=Date.now()-60*864e5,items={};
  for(const[id,v]of Object.entries(DATA[c]||{}))if(!(v._del&&v._u<old))items[id]=v;
  if(c==='chat'){const ids=Object.keys(items).filter(k=>!items[k]._del).sort((a,b)=>(items[b].ts||0)-(items[a].ts||0));for(const k of ids.slice(2000))delete items[k]}
- const bytes=await enc(te.encode(JSON.stringify({items})),aad,k);
-await idb.set('c:'+c,{sha:SHA[p]||null,bytes,pending:true}).catch(()=>{});DIRTY.add(c);
+ // Inhalt, Version und Ausgangsfassung im selben Moment festhalten: Trifft während des Speicherns etwas Neues ein, wird abgelehnt und neu zusammengeführt statt überschrieben
+ const tx=JSON.stringify({items}),sh=SHA[p],sb=SYB[c];DIRTY.add(c);const bytes=await enc(te.encode(tx),aad,k);
+ await idb.set('c:'+c,{sha:sh||null,bytes,pending:true,...(sb?{base:sb}:{})}).catch(()=>{});
  if(!navigator.onLine)throw Object.assign(new Error('offline'),{offline:true});
- try{const r=await putFile(p,bytes,'',SHA[p]);SHA[p]=r.content.sha;FILES[p]=r.content.sha;DIRTY.delete(c);idb.set('c:'+c,{sha:r.content.sha,bytes}).catch(()=>{})}
- catch(e){if((e.status===409||e.status===422)&&tries<4){await pull();return doSave(c,tries+1)}if(!e.status)e.offline=true;throw e}}
+ try{const r=await putFile(p,bytes,'',sh);
+  if(SHA[p]!==sh&&SHA[p]!==r.content.sha&&tries<9){delete SHA[p];delete SEEN[p];delete BASE[c];delete SYB[c];await pullS();return doSave(c,tries+1)}
+  seen(p,r.content.sha);FILES[p]=r.content.sha;BASE[c]=tx;SYB[c]=bytes;DIRTY.delete(c);idb.set('c:'+c,{sha:r.content.sha,bytes}).catch(()=>{})}
+ catch(e){if((e.status===409||e.status===422)&&tries<9){if(tries)await new Promise(r=>setTimeout(r,Math.random()*250*tries));await pullS();return doSave(c,tries+1)}if(!e.status)e.offline=true;throw e}}
+/* Neuer Zugangsschlüssel: Wer ihn einträgt, legt ihn verschlüsselt in die gemeinsamen Daten. Die anderen Geräte prüfen und übernehmen ihn, solange der alte noch gilt. */
+let TKB=false;
+async function tokTry(v){const o=CFG.token;CFG.token=v;try{await gh('')}catch(e){CFG.token=o;throw e}await idb.set('tok',await enc(te.encode(v),'token'))}
+async function tokAdopt(){const t=(DATA.meta||{}).tok;if(TKB||!t?.v||!me||num(t.at)<=num(CFG.tokAt))return;TKB=true;try{if(t.v!==CFG.token)await tokTry(t.v);CFG.tokAt=t.at;await saveCfg();await put('meta','tk:'+me,{at:t.at})}catch{}finally{TKB=false}}
+const tokInfo=()=>{const t=(DATA.meta||{}).tok||{},d=t.x?daysTo(t.x):null,L=t.v?members().filter(m=>!m.left&&!m.na&&num((DATA.meta||{})['tk:'+m.id]?.at)<num(t.at)):[];return{t,d,L}};
+const tokHow=()=>`<ol class="steps"><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Bei GitHub einen <b>neuen</b> Schlüssel anlegen</a>, nur für <code>${esc(CFG?.repo?.split('/')[1]||'')}</code>, mit <b>Contents</b> und <b>Workflows</b>: Read and write.</li><li>Hier einfügen. Die App gibt ihn verschlüsselt an die anderen Geräte weiter.</li><li>Den alten erst löschen, wenn alle ihn übernommen haben. <b>Nicht „Regenerate“ antippen</b>, sonst sind die anderen sofort ausgesperrt.</li></ol>${hDev()?.sk?'<p class="mute wxs">Das Skript für Watch und Apple Pay hat einen eigenen Zugang mit dem alten Schlüssel. Verbinde es danach unter Gesundheit einmal neu.</p>':''}`;
+const tokCard=()=>{const{t,d,L}=tokInfo();return `<h3 style="margin-top:14px">Zugangsschlüssel</h3><label class="fld"><span>Läuft bei GitHub ab am</span><input type="date" data-tokx value="${esc(t.x||'')}"></label>${d!=null?`<p class="mute wxs">${d<0?'Abgelaufen.':'Noch '+d+' Tage. Die App erinnert dich 45 Tage vorher.'}</p>`:'<p class="mute wxs">Das Datum steht bei GitHub neben dem Schlüssel. Trag es ein, dann erinnert dich die App rechtzeitig.</p>'}${t.v?`<p class="mute">${L.length?'Neuen Schlüssel noch nicht übernommen: '+esc(L.map(m=>m.name).join(', '))+'. Dafür muss jedes Handy die App einmal öffnen.':'Alle haben den aktuellen Schlüssel ✓ Den alten kannst du bei GitHub löschen, sobald auch Zweitgeräte einmal offen waren.'}</p>`:''}<details><summary>Schlüssel erneuern</summary>${tokHow()}${tokBox}</details>`};
+function tokStart(){if(!KEY||!S.hh)return '';if(/ungültig oder abgelaufen/.test(syncErr))return card('🔑 Der Zugang ist abgelaufen',`<p style="margin-top:0">Alles auf diesem Handy ist noch da, nur der Abgleich steht. Neue Einträge werden später übertragen.</p><p>Bitte die Person, die euren Raum eingerichtet hat, um eine <b>neue Einladung</b>. Nichts neu installieren und nicht abmelden.</p><div class="acts"><button class="btn" data-invscan>Einladung scannen</button><button class="btn ghost" data-invpaste>Aus einer Nachricht</button></div><details style="margin-top:10px"><summary>Ich verwalte den Schlüssel selbst</summary>${tokHow()}${tokBox}</details>`);
+ const{t,d}=tokInfo();return d!=null&&d<=45&&(!t.by||t.by===me)?card('🔑 Zugangsschlüssel erneuern',`<p style="margin-top:0">Er läuft ${d<=0?'heute':'in '+d+' Tagen'} ab. Danach gleicht kein Handy mehr ab. Jetzt dauert es zwei Minuten.</p>${tokHow()}${tokBox}`):''}
 async function saveBgPaths(){try{const m={};for(const c of ALL)m[c]=await pname('data/'+c);await idb.set('bg',{repo:CFG.repo,branch:BR,paths:m})}catch{}}
 const DIRTY=new Set();let offToast=0;
 async function flushOffline(){for(const c of[...DIRTY])await save(c);
@@ -149,8 +180,10 @@ async function flushOffline(){for(const c of[...DIRTY])await save(c);
  header()}
 async function pendingCount(){let q=[];try{q=(await idb.get('upq'))||[]}catch{}return DIRTY.size+q.length}
 const isKey=v=>!v.settle&&v.paidBy!=='konto'&&(!v.split||v.split==='key'||v.split==='h');
-async function put(c,id,obj){const v={...obj};delete v.id;delete v._priv;if(c==='expenses'&&isKey(v)&&!v.kw)v.kw=weights();v._u=Date.now();v._by=me;DATA[c]={...(DATA[c]||{}),[id]:v};rebuild();return save(c)}
-async function del(c,id){DATA[c]={...(DATA[c]||{}),[id]:{_del:1,_u:Date.now()}};rebuild();return save(c)}
+// Immer neuer als der Stand davor, auch wenn die Uhr eines anderen Geräts vorgeht
+const uNext=(c,id)=>Math.max(Date.now(),((DATA[c]||{})[id]?._u||0)+1);
+async function put(c,id,obj){const v={...obj};delete v.id;delete v._priv;if(c==='expenses'&&isKey(v)&&!v.kw)v.kw=weights();v._u=uNext(c,id);v._by=me;DATA[c]={...(DATA[c]||{}),[id]:v};rebuild();return save(c)}
+async function del(c,id){DATA[c]={...(DATA[c]||{}),[id]:{_del:1,_u:uNext(c,id)}};rebuild();return save(c)}
 const colOf=(col,it)=>it&&it._priv?'priv:'+col:col;
 
 /* ================= Privater Bereich (eigenes Passwort, nur für eine Person lesbar) ================= */
@@ -168,10 +201,10 @@ async function privOpen(pass,create){const msg=t=>{const e=$('#pv_msg');if(e)e.t
   await loadCache(PRC());rebuild();
   await sync();toast('Privater Bereich offen');render();setTimeout(async()=>{autoSort();await rulesToPriv();await reimbFix()},300)}catch(e){msg('Das hat nicht geklappt.')}}
 // Lokaler Stand aus dem Gerätespeicher, auch noch nicht Übertragenes
-async function loadCache(L){for(const c of L){try{const x=await idb.get('c:'+c);if(!x)continue;const{k,aad,p}=await keyFor(c);DATA[c]=JSON.parse(td.decode(await dec(x.bytes,aad,k))).items||{};if(x.sha)SHA[p]=x.sha;else delete SHA[p];if(x.pending)DIRTY.add(c)}catch{}}}
+async function loadCache(L){for(const c of L){try{const x=await idb.get('c:'+c);if(!x)continue;const{k,aad,p}=await keyFor(c);const tx=td.decode(await dec(x.bytes,aad,k));DATA[c]=JSON.parse(tx).items||{};if(x.sha)seen(p,x.sha);else delete SHA[p];if(x.pending){DIRTY.add(c);if(x.base)try{BASE[c]=td.decode(await dec(x.base,aad,k));SYB[c]=x.base}catch{}}else{BASE[c]=tx;SYB[c]=x.bytes}}catch{}}}
 const PRC=()=>PCOLS.map(c=>'priv:'+c);
 // Beim Schließen muss auch der Versionsstand weg, sonst gilt der leere Bereich beim nächsten Öffnen als aktuell
-async function privClose(){for(const c of PRC())await(queue[c]||0);if(PMAC)for(const c of PRC())delete SHA[(await keyFor(c)).p];PKEY=PMAC=null;PRAW&&PRAW.fill(0);PRAW=null;for(const c of PRC()){delete DATA[c];DIRTY.delete(c)}await idb.set('praw',null);rebuild()}
+async function privClose(){for(const c of PRC())await(queue[c]||0);if(PMAC)for(const c of PRC()){const{p}=await keyFor(c);delete SHA[p];delete SEEN[p];delete BASE[c];delete SYB[c]}PKEY=PMAC=null;PRAW&&PRAW.fill(0);PRAW=null;for(const c of PRC()){delete DATA[c];DIRTY.delete(c)}await idb.set('praw',null);rebuild()}
 
 /* ================= Arbeitskalender (vom GitHub-Job, mit öffentlichem Schlüssel verschlüsselt) ================= */
 let WORK=[],workSha=null;
@@ -565,7 +598,7 @@ V.start=()=>{if(isFam())return fStart();
  const t=ymd(new Date()),due=openChores().filter(c=>c.due&&c.due<=t);
  const now=Date.now(),evs=S.events.filter(e=>evEnd(e).getTime()>now).sort((x,y)=>evStart(x)-evStart(y)).slice(0,4);
  const fr=deadlines(),goals=S.goals.filter(g=>!g.done).slice(0,4),shop=S.shopping.filter(s=>!s.done&&inMain(s)),ms=S.meals.filter(x=>x.date===t);
- return payCard()+(stOn('week')?weekCard():'')+(stOn('news')?newsCard():'')+andTip()+(stOn('care')?careCard(14,true):'')
+ return tokStart()+payCard()+(stOn('week')?weekCard():'')+(stOn('news')?newsCard():'')+andTip()+(stOn('care')?careCard(14,true):'')
  +(stOn('wx')&&wxLoc()?wxCard():'')
  +(stOn('hobby')?hobStart():'')
  +(stOn('plan')?waCard()+plStart():'')
@@ -1818,7 +1851,7 @@ V.haushalt=()=>{const ms=members(),wk=true;
   :`<p class="mute">Für Dinge, die nur dich etwas angehen (eigene Schulden, eigenes Konto, Vorsorge). Eigenes Passwort, mind. 12 Zeichen. Vergessen = Daten weg.</p><div class="form"><label class="fld half"><span>Passwort</span><input id="pv_pw" type="password" autocomplete="off"></label><label class="fld half"><span>Wiederholen (nur beim Anlegen)</span><input id="pv_pw2" type="password" autocomplete="off"></label><label class="chk"><input type="checkbox" id="pv_keep" checked> Auf diesem Gerät geöffnet lassen</label></div><div class="acts"><button class="btn" data-privopen>Öffnen</button><button class="btn ghost" data-privnew>Neu anlegen</button></div><p id="pv_msg" style="color:var(--coral);font-weight:600"></p>`)
  +card('Datenschutz',`<p>Alles wird auf dem Handy verschlüsselt (AES-256-GCM, Schlüssel per Argon2id), bevor es in euer privates GitHub-Repo <b>${esc(CFG?.repo||'')}</b> geht. Auf den Handys liegt zusätzlich eine verschlüsselte Kopie für unterwegs. GitHub sieht nur unlesbare Daten.</p><p class="mute">Keine Werbung, keine Tracker. Andere Dienste (Wetter, Produktnamen) nur, wenn du sie unter „Dienste von außen“ einschaltest. Letzter Abgleich: ${lastSync?esc(new Date(lastSync).toLocaleTimeString('de-DE')):'noch keiner'}.</p>`)
  +card('Sicherheit',`<p class="mute">Gerätesperre: <b>${esc(VAULT?.mode==='prf'?'Face ID / Fingerabdruck':VAULT?.mode==='pin'?'PIN':'keine')}</b>. Sperrt sich nach 10 Minuten im Hintergrund.</p>
- <h3 style="margin-top:14px">Zugangsschlüssel erneuern</h3>${tokBox}
+ ${tokCard()}
  <h3 style="margin-top:18px">Haushalts-Passwort ändern</h3><p class="mute">Verschlüsselt alles neu. Die anderen Geräte müssen sich danach neu verbinden.</p>
  <div class="form"><label class="fld half"><span>Neues Passwort</span><input id="rk_pw" type="password" autocomplete="new-password"></label><label class="fld half"><span>Wiederholen</span><input id="rk_pw2" type="password" autocomplete="new-password"></label></div>
  <div class="acts"><button class="btn ghost" data-rekey>Passwort ändern</button></div><p id="rk_msg" class="mute"></p>`)
@@ -2015,7 +2048,7 @@ function fTodo(){const T0=fNow(),o=[];for(const d of fMine())o.push(fDecRow(d));
 // Einfache Ansicht: wenig, groß, mit Anrufen. Gilt nur auf diesem Gerät
 const fEinf=()=>lsG('einf')==='1';
 function fSimple(){const todo=fTodo(),T0=fNow(),tel=members().filter(m=>!m.left&&m.id!==me&&m.tel),now=Date.now(),ev=S.events.filter(e=>+evEnd(e)>now).sort((a,b)=>evStart(a)-evStart(b)).slice(0,2),bd=fBdays(14),msg=[...S.chat].sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,2).reverse(),kw=fOn('kinder')?fL('kw').filter(p=>memberById(p.kid)):[];
- return (todo.length?card('Für dich',todo.slice(0,3).join('')+(todo.length>3?`<p class="mute">Danach noch ${todo.length-3}.</p>`:'')):card('Schön, dass du da bist','<p style="margin:0">Gerade wartet nichts auf dich.</p>'))
+ return tokStart()+(todo.length?card('Für dich',todo.slice(0,3).join('')+(todo.length>3?`<p class="mute">Danach noch ${todo.length-3}.</p>`:'')):card('Schön, dass du da bist','<p style="margin:0">Gerade wartet nichts auf dich.</p>'))
  +(kw.length?card('Heute',kw.map(p=>`<p style="margin:0"><b>${esc(nm(p.kid))}</b> ist bei ${esc(kN(p,kAt(p,T0)))}.</p>`).join('')):'')
  +card('Nachrichten',(msg.length?msg.map(x=>`<div class="cm"><b>${esc(nm(x.by))}</b><p>${msgHTML((x.text||'📷').slice(0,200))}</p></div>`).join(''):'')+'<a class="btn" style="margin-top:10px" href="#chat">Nachricht schreiben</a>')
  +(tel.length?card('Anrufen',`<div class="obopts" style="margin:0">${tel.slice(0,8).map(m=>`<a class="btn ghost" href="tel:${fTel(m)}">📞 ${esc(m.name)}</a>`).join('')}</div>`):'')
@@ -2024,7 +2057,7 @@ function fSimple(){const todo=fTodo(),T0=fNow(),tel=members().filter(m=>!m.left&
  +'<p style="text-align:center"><button class="btn ghost" data-feinf="0">Alles anzeigen</button></p>'}
 function fStart(){if(fEinf())return fSimple();const T0=fNow(),todo=fTodo(),g=fOn('hilfe')?htGaps(7):[],now=Date.now(),ev=S.events.filter(e=>+evEnd(e)>now).sort((a,b)=>evStart(a)-evStart(b)).slice(0,4),bd=fBdays(30),un=unread(),on=Object.keys(FMOD).filter(fOn),kw=fOn('kinder')?fL('kw').filter(p=>memberById(p.kid)):[],others=members().filter(m=>!m.left&&m.id!==me),us=fOn('haus')?fL('ou').filter(u=>u.d1<=dAdd(T0,14)&&u.d2>=T0&&fG(u.ob)):[];
  const first=[others.length<1&&['Wer gehört dazu?','familie'],fOn('hilfe')&&!fL('hp').length&&['Wen unterstützt ihr?','hilfe'],fOn('kinder')&&!fL('kw').length&&['Wechselplan anlegen','kinder'],fOn('haus')&&!fL('ob').length&&['Haus oder Besitz eintragen','haus'],fOn('rat')&&!fL('dec').length&&!fL('top').length&&['Erstes Thema sammeln','rat']].filter(Boolean);
- return (todo.length?card('Für dich',todo.join('')):'')
+ return tokStart()+(todo.length?card('Für dich',todo.join('')):'')
  +(g.length?card('Wer kann einspringen?',g.slice(0,3).map(x=>`<div class="dayhead" style="margin-top:4px">${x.k===T0?'Heute':esc(fdl(pd(x.k)))}</div>`+htRow(x.t,x.k)).join('')+(g.length>3?`<a class="mute" href="#hilfe">und ${g.length-3} weitere</a>`:'')):'')
  +(kw.length?card('Heute',kw.map(p=>{const n=kNext(p,dAdd(T0,1));return `<div class="row" data-go="kinder">${dot(p.kid)}<div class="t"><b>${esc(nm(p.kid))} ist bei ${esc(kN(p,kAt(p,T0)))}</b><span>${n?'Wechsel '+esc(fd(n.k))+(p.time?', '+esc(p.time):''):''}</span></div>›</div>`}).join('')):'')
  +(ev.length||bd.length||us.length?card('Demnächst',bd.map(b=>`<div class="row" data-fmem="${esc(b.m.id)}"><span style="font-size:22px">🎂</span><div class="t"><b>${esc(b.m.name)} wird ${b.age}</b><span>${b.n===0?'heute':b.n===1?'morgen':esc(fdl(pd(b.d)))}</span></div></div>`).join('')+us.map(u=>`<div class="row" data-go="haus"><span style="font-size:22px">🏡</span><div class="t"><b>${esc(nm(u.who))}: ${esc(fG(u.ob).title)}</b><span>${esc(fd(u.d1))} bis ${esc(fd(u.d2))}</span></div></div>`).join('')+ev.map(evRow).join(''),' <a class="mute" href="#kalender">Kalender</a>'):'')
@@ -2677,7 +2710,7 @@ function pushCard(){const job=!!FILES['.github/workflows/push.yml'],devs=Object.
 
 
 // Abgehakte Einkäufe, die niemand „abgeschlossen“ hat: nach 12 Stunden still aufräumen (gekauft-Historie bleibt)
-let sweepAt=0;function cartSweep(){if(Date.now()-sweepAt<36e5)return;sweepAt=Date.now();const old=S.shopping.filter(x=>x.done&&x._u&&Date.now()-x._u>12*36e5);if(!old.length)return;DATA.shopping={...DATA.shopping};for(const x of old)DATA.shopping[x.id]={_del:1,_u:Date.now()};rebuild();save('shopping')}
+let sweepAt=0;function cartSweep(){if(Date.now()-sweepAt<36e5)return;sweepAt=Date.now();const old=S.shopping.filter(x=>x.done&&x._u&&Date.now()-x._u>12*36e5);if(!old.length)return;DATA.shopping={...DATA.shopping};for(const x of old)DATA.shopping[x.id]={_del:1,_sw:1,_u:Date.now()};rebuild();save('shopping')}
 // Bezahlen: öffnet PayPal mit Betrag (nur ein Link – die App selbst bewegt kein Geld)
 function payBtn(x){if(x.from!==me)return '';const m=memberById(x.to),pp=String(m?.paypal||'').trim().replace(/^https?:\/\/(www\.)?paypal\.(me|com\/paypalme)\//i,'').replace(/[^A-Za-z0-9_.-]/g,'');
  return (pp?`<a class="btn sm ghost" href="https://www.paypal.com/paypalme/${encodeURIComponent(pp)}/${num(x.amt).toFixed(2)}EUR" target="_blank" rel="noopener noreferrer">PayPal</a>`:'')+`<button class="btn sm ghost" data-copyamt="${num(x.amt).toFixed(2).replace('.',',')}" title="Betrag kopieren, z. B. für Wero">Betrag</button>`}
@@ -2755,8 +2788,8 @@ async function fernMake(i,raw){const code=fernCode(),txt=invTxt(i,raw,72*36e5);r
  openSheet(invHead('Fast fertig')+`<ol class="steps" style="margin-top:0"><li><b>Nachricht schicken</b>, zum Beispiel über WhatsApp, Signal oder Mail.<div class="acts" style="margin:8px 0 14px"><button class="btn" data-fernmsg>Nachricht schicken</button><button class="btn ghost" data-ferncp>Kopieren</button></div></li><li><b>Anrufen und diesen Code sagen:</b><div class="big" style="letter-spacing:.06em;margin:8px 0">${code.replace(/(\d{4})(?=\d)/g,'$1 ')}</div></li></ol><div class="note">Den Code nie in dieselbe Nachricht schreiben. Wer beides hat, kommt in den Raum. Die Einladung gilt drei Tage. Schließt du dieses Fenster, ist der Code weg und du machst einfach eine neue.</div><div class="acts"><button class="btn ghost" data-close>Fertig</button></div>`)}
 async function fernShare(){if(!FERN)return;if(navigator.share)try{await navigator.share({text:FERN.msg});return}catch(e){if(e?.name==='AbortError')return}try{await navigator.clipboard.writeText(FERN.msg);toast('Kopiert. Füg sie in eine Nachricht ein.')}catch{toast('Bitte „Kopieren“ antippen.')}}
 const invCodeCard=()=>card('Du bist eingeladen',`<p style="margin-top:0">Gib den Code ein, den du am Telefon bekommen hast. Zwölf Ziffern.</p><form class="form" id="ifc"><label class="fld"><span>Code</span><input id="if_c" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="1234 5678 9012" style="font-size:26px;letter-spacing:.06em;min-height:60px"></label></form><p id="if_m" role="status" style="font-weight:600;color:var(--coral)"></p><div class="acts"><button class="btn" data-invcode>Beitreten</button>${ROOM?'<button class="btn ghost" data-rcancel>Abbrechen</button>':'<button class="btn ghost" data-invkein>Abbrechen</button>'}</div>`);
-async function invCode(){const say=t=>{const e=$('#if_m');if(e)e.textContent=t},c=($('#if_c')?.value||'').replace(/\D/g,'');if(c.length!==12)return say(`Der Code hat zwölf Ziffern, das sind ${c.length}.`);say('Einen Moment …');let t;try{t=await fernOpen(INVE,c)}catch{return say('Der Code passt nicht. Lass ihn dir noch einmal langsam vorlesen.')}const e=await invJoin(t,say);if(e)return say(e);inveOff()}
-async function invPaste(){let t='';try{t=await navigator.clipboard.readText()}catch{}const g=s=>(String(s).match(/#e=([\w-]{100,1200})/)||String(s).match(/Einladung: ([\w-]{100,1200})/)||[])[1]||'';let b=g(t);if(!b){openSheet(invHead('Einladung einfügen')+'<p style="margin-top:0">Geh zu der Nachricht, tipp lange darauf und wähl „Kopieren“. Dann hier ins Feld tippen und „Einsetzen“ wählen.</p><textarea class="inl" id="if_t" rows="4" style="width:100%"></textarea><p id="if_x" style="color:var(--coral);font-weight:600"></p>');$('#if_t').addEventListener('input',e=>{b=g(e.target.value);if(b){INVE=b;try{sessionStorage.setItem('inve',b)}catch{}closeSheet();render()}else $('#if_x').textContent='Da fehlt noch der Link aus der Nachricht.'});return}INVE=b;try{sessionStorage.setItem('inve',b)}catch{}render()}
+async function invCode(){const say=t=>{const e=$('#if_m');if(e)e.textContent=t},c=($('#if_c')?.value||'').replace(/\D/g,'');if(c.length!==12)return say(`Der Code hat zwölf Ziffern, das sind ${c.length}.`);say('Einen Moment …');let t;try{t=await fernOpen(INVE,c)}catch{return say('Der Code passt nicht. Lass ihn dir noch einmal langsam vorlesen.')}const kk=!!KEY,e=await invJoin(t,say);if(e)return say(e);if(kk){INVE='';try{sessionStorage.removeItem('inve')}catch{}}else inveOff()}
+async function invPaste(){let t='';try{t=await navigator.clipboard.readText()}catch{}const g=s=>(String(s).match(/#e=([\w-]{100,1200})/)||String(s).match(/Einladung: ([\w-]{100,1200})/)||[])[1]||'';let b=g(t);if(!b){openSheet(invHead('Einladung einfügen')+'<p style="margin-top:0">Geh zu der Nachricht, tipp lange darauf und wähl „Kopieren“. Dann hier ins Feld tippen und „Einsetzen“ wählen.</p><textarea class="inl" id="if_t" rows="4" style="width:100%"></textarea><p id="if_x" style="color:var(--coral);font-weight:600"></p>');$('#if_t').addEventListener('input',e=>{b=g(e.target.value);if(b){INVE=b;if(KEY){openSheet(invCodeCard());return}try{sessionStorage.setItem('inve',b)}catch{}closeSheet();render()}else $('#if_x').textContent='Da fehlt noch der Link aus der Nachricht.'});return}INVE=b;if(KEY){openSheet(invCodeCard());return}try{sessionStorage.setItem('inve',b)}catch{}render()}
 const invPBtn=()=>`<button class="obopt" data-invpaste><b>📩 Einladung aus einer Nachricht</b><span>Du hast einen Link bekommen? Kopier die Nachricht und tipp hier.</span></button>`;
 const invTxt=(i,raw,ms)=>'ZHI1'+JSON.stringify({r:CFG.repo,t:CFG.token,k:b64(raw),m:i.id,n:i.name,x:Date.now()+ms}).replace(/[\u0080-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 function invEnd(){FERN=null;clearInterval(INVT);INVT=null;INV=null;qrStop()}
@@ -2793,7 +2826,7 @@ async function qcRun(){const box=$('#qc_v'),v=document.createElement('video'),sa
   setTimeout(loop,100)};loop()}
 async function invJoin(t,say){let j;try{j=JSON.parse(t.slice(4))}catch{return 'Der Code war unvollständig. Bitte nochmal.'}
  let raw;try{raw=unb64(j.k)}catch{raw=null}if(!raw||raw.length!==64||!/^[\w.-]+\/[\w.-]+$/.test(j.r||'')||!/^github_pat_/.test(j.t||''))return 'Das ist keine gültige Einladung.';
- if(!(j.x>Date.now()))return 'Dieser Code ist abgelaufen. Bitte neu zeigen lassen.';if(KEY)return 'Dieses Handy ist schon verbunden.';
+ if(!(j.x>Date.now()))return 'Dieser Code ist abgelaufen. Bitte neu zeigen lassen.';if(KEY){if(j.r!==CFG.repo)return 'Diese Einladung gehört zu einem anderen Raum. Leg ihn unter Räume an.';raw.fill(0);say('Verbinde …');try{await tokTry(j.t)}catch(e){return e.status?'Auch dieser Schlüssel gilt nicht mehr. Bitte eine neue Einladung holen.':'Keine Verbindung. Bitte Internet prüfen.'}closeSheet();syncErr='';toast('Der Zugang geht wieder.');sync().then(()=>render(true));return ''}
  navigator.vibrate?.(60);say('Verbinde …');const undo=m=>{KEY=MAC=null;RAW=null;CFG=null;raw.fill(0);return m};CFG={repo:j.r,token:j.t};
  try{const info=await gh('');if(!info.private)return undo('Dieses Repo ist öffentlich. Eure Daten gehören nur in ein privates Repo.');BR=info.default_branch||'main';CFG.branch=BR;
   const sh=(await gh('/git/trees/'+BR+'?recursive=1')).tree.find(x=>x.path==='salt.json')?.sha;if(!sh)return undo('In diesem Repo gibt es noch keinen Haushalt.');const s=JSON.parse(td.decode(await blob(sh)));await useRaw(raw);
@@ -3816,7 +3849,7 @@ document.addEventListener('click',async e=>{
  if('showpw' in d){for(const id of['cn_pw','cn_pw2'])$('#'+id)?.classList.toggle('secret');return}
  if('genpw' in d){const p=genPass();$('#cn_pw').value=p;$('#cn_pw2').value=p;$('#cn_pw').classList.remove('secret');$('#cn_pw2').classList.remove('secret');$('#cn_msg').textContent='Bitte dieses Passwort jetzt sicher notieren (z. B. Passwort-Manager) und den anderen persönlich geben.';return}
  if('rekey' in d){t.disabled=true;try{await rekey()}finally{t.disabled=false}return}
- if('newtok' in d){const inp=t.closest('.cmf').querySelector('input'),v=inp.value.replace(/\s+/g,''),old=CFG.token;if(!/^github_pat_/.test(v)){toast('Bitte einen Fine-grained-Schlüssel (github_pat_…) einfügen.');return}CFG.token=v;try{await gh('');await idb.set('tok',await enc(te.encode(v),'token'));inp.value='';PJW='';toast('Neuer Zugangsschlüssel gespeichert');sync()}catch(e){CFG.token=old;toast(e.status===401?'Dieser Schlüssel ist ungültig oder abgelaufen.':e.status===403||e.status===404?'Dieser Schlüssel hat keinen Zugriff auf '+CFG.repo+'.':'Keine Verbindung zu GitHub.')}return}
+ if('newtok' in d){const inp=t.closest('.cmf').querySelector('input'),v=inp.value.replace(/\s+/g,'');if(!/^github_pat_/.test(v)){toast('Bitte einen Fine-grained-Schlüssel (github_pat_…) einfügen.');return}t.disabled=true;try{await tokTry(v);inp.value='';inp.blur();PJW='';syncErr='';const at=Date.now();CFG.tokAt=at;await saveCfg();await sync();const o=(DATA.meta||{}).tok||{};await put('meta','tok',{v,at,by:me,x:o.v===v?o.x||'':''});await put('meta','tk:'+me,{at});toast('Gespeichert. Die anderen Geräte übernehmen ihn von selbst. Trag noch das Ablaufdatum ein.')}catch(e){toast(e.status===401?'Dieser Schlüssel ist ungültig oder abgelaufen.':e.status===403||e.status===404?'Dieser Schlüssel hat keinen Zugriff auf '+CFG.repo+'.':'Keine Verbindung zu GitHub.')}t.disabled=false;return}
 });
 function readSetup(){document.querySelectorAll('[data-su]').forEach(e=>{setupRows[+e.dataset.su].name=e.value});document.querySelectorAll('[data-sup]').forEach(e=>{setupPets[+e.dataset.sup].name=e.value});document.querySelectorAll('[data-sups]').forEach(e=>{setupPets[+e.dataset.sups].species=e.value})}
 document.addEventListener('input',e=>{if(e.target.closest?.('#bpform'))bpPrev()});
@@ -3886,6 +3919,7 @@ document.addEventListener('change',async e=>{
  if(el.matches('[data-hobm]')){await hobSet(HB.k,{[el.dataset.hobm]:+el.value});return}
  if(el.matches('[data-hobn]')){const f=el.dataset.hobn,v=Math.round(num(el.value)),c={...hobC(HB.k),[f]:clamp(v,f==='tmin'?-10:0,f==='tmin'?35:50)};if(c.min>=c.max){hbSay('„Ab“ muss kleiner sein als „bis“.');el.value=hobC(HB.k)[f];return}el.value=c[f];await hobSet(HB.k,{[f]:c[f]});return}
  if(el.matches('[data-hobdir]')){const[i,q]=el.dataset.hobdir.split('|'),L=hobC(HB.k).spots.map((x,j)=>j!==+i?x:{...x,off:el.checked?[...(x.off||[]),q]:(x.off||[]).filter(y=>y!==q)});await hobSet(HB.k,{spots:L});return}
+ if(el.matches('[data-tokx]')){el.blur();const o={...((DATA.meta||{}).tok||{})};await put('meta','tok',{...o,x:el.value,by:o.by||me});return}
  if(el.matches('[data-mod]')){await put('meta','household',{...S.hh,mods:{...DEFMOD,...(S.hh.mods||{}),[el.dataset.mod]:el.checked}});return}
 });
 
