@@ -165,7 +165,17 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Die Antworten stecken in der App, passen zur Seite und funktionieren ohne Internet. Es wird keine KI und kein Dienst gefragt.
 - **Fragen und Tipps** gehen an eine Person im Raum (einstellbar) und liegen verschlüsselt im Daten-Repo. Alle im Raum können sie lesen. Alternativ lässt sich eine Frage über WhatsApp, Signal oder Mail teilen.
 
+## Chat
+
+- Reaktionen, Antworten mit Bezug, Anheften (bis zu drei), Suche, Fotos, Sprachnachrichten (bis drei Minuten) und Abstimmungen. Alles liegt verschlüsselt im Daten-Repo, auch die Aufnahmen.
+- **Aus Nachrichten werden Einträge:** Erkennt die App einen Einkauf, Termin, eine Aufgabe oder Auslage, schlägt sie es unter der Nachricht vor. Eingetragen wird erst nach dem Antippen. Die Erkennung läuft als feste Regeln auf dem Gerät, ohne KI und ohne Dienst. Der Eintrag zeigt im Chat immer den aktuellen Stand.
+- **Wichtig:** Nur bei diesen Nachrichten sehen alle, wer „Verstanden“ getippt hat. Sonst gibt es bewusst keine Lesebestätigung.
+- Der Chat gehört allen im Raum. Einzelchats gibt es nicht, weil alle Geräte denselben Schlüssel haben.
+- Gelöschte Nachrichten verschwinden aus der App, ältere verschlüsselte Fassungen bleiben im Verlauf des Daten-Repos.
+
 ## Familienraum (freiwillig)
+
+**Einkaufs- und Checklisten** hat auch der Familienraum: unter Planen, auf der Startseite und im Plus-Menü. Eine Hauptliste für alle, dazu eigene Listen, etwa für ein Fest oder zum Mitbringen.
 
 Mehr → Familienraum. Ein eigener Raum für alle, die nicht im selben Haushalt leben: Geschwister, Eltern, Kinder, Wahlfamilie. Er hat ein **eigenes privates Daten-Repo, ein eigenes Passwort und eigene Mitglieder.** Nichts wandert von selbst zwischen Haushalt und Familienraum. Mehrere Räume sind möglich, zum Beispiel einer nur unter Geschwistern.
 
