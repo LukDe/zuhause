@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { chromium } from 'playwright';
 import { GitHub, serve, TOKEN, REPO } from './github.mjs';
 const ROOT = new URL('../', import.meta.url).pathname.replace(/\/$/, ''), PW = 'ein-langes-testpasswort';
-const HOOK = ';window.__t={S,put,del,save,sync,pend:pendingCount,data:()=>DATA,view:()=>view,err:()=>syncErr,priv:()=>!!PKEY};\n}';
+const HOOK = ';window.__t={S,put,del,save,sync,pend:pendingCount,data:()=>DATA,view:()=>view,err:()=>syncErr,priv:()=>!!PKEY,upload,raw:async id=>[...await dec(await blob(FILES["f/"+id+".bin"]),"files/"+id)]};\n}';
 let srv, br, gh; const errors = [];
 before(async () => { srv = await serve(ROOT); br = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); gh = new GitHub(); });
 after(async () => { await br?.close(); srv?.close(); });
@@ -72,6 +72,20 @@ test('Neustart: PIN öffnet, falsche PIN nicht, Daten sind ohne Netz da', { time
 test('Alle Hauptseiten öffnen ohne Fehler', { timeout: 60000 }, async () => {
   const views = [...new Set([...fs.readFileSync(ROOT + '/app.js', 'utf8').matchAll(/(?:^|[;\n])V\.(\w+)=/g)].map(m => m[1]))]; assert.ok(views.length > 15, 'gefunden: ' + views.length);
   for (const v of views) { const n = errors.length; await A.evaluate(v => { location.hash = v; }, v); await A.waitForTimeout(60); assert.ok((await A.textContent('#main')).trim().length > 5, v + ' ist leer'); assert.deepEqual(errors.slice(n), [], v); }
+});
+test('Fotos: Aufnahmeort fällt weg, Unlesbares wird nicht hochgeladen', { timeout: 30000 }, async () => {
+  await sync(A);
+  const r = await T(A, async () => {
+    const c = document.createElement('canvas'); c.width = 60; c.height = 30; c.getContext('2d').fillRect(0, 0, 60, 30);
+    const j = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg'))).arrayBuffer());
+    // Zusatzdaten wie vom Handy (APP1, Exif) direkt hinter dem Dateianfang einsetzen
+    const x = new TextEncoder().encode('Exif\0\0MM\0*\0\0\0\bGEHEIMER-ORT'), n = x.length + 2;
+    const f = new File([j.subarray(0, 2), new Uint8Array([255, 225, n >> 8, n & 255]), x, j.subarray(2)], 'a.jpg', { type: 'image/jpeg' });
+    const ok = await __t.upload(f), bad = await __t.upload(new File(['GEHEIMER-ORT'], 'b.heic', { type: 'image/heic' }));
+    const has = u => new TextDecoder('latin1').decode(new Uint8Array(u)).includes('GEHEIMER-ORT');
+    return { vorher: has(await f.arrayBuffer()), nachher: has(await __t.raw(ok.id)), jpg: (await __t.raw(ok.id)).slice(0, 2), bad, toast: [...document.querySelectorAll('.toast')].pop().textContent };
+  });
+  assert.deepEqual([r.vorher, r.nachher, r.jpg, r.bad], [true, false, [255, 216], null]); assert.match(r.toast, /nicht lesen/);
 });
 test('Kontoauszug im CAMT-Format', async () => {
   const x = '<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.052.001.08"><BkToCstmrAcctRpt><Rpt><Ntry><Amt Ccy="EUR">12.50</Amt><CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-01-02</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><Cdtr><Pty><Nm>Laden A</Nm></Pty></Cdtr></RltdPties><RmtInf><Ustrd>Einkauf</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry></Rpt></BkToCstmrAcctRpt></Document>';

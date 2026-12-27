@@ -209,11 +209,14 @@ function mapWork(){WORK=WORKRAW.items.map((x,i)=>{const m=(S.hh?.members||[]).fi
 
 /* ================= Fotos & Dateien (verschlüsselt) ================= */
 const URLS={};
-async function shrink(file){
- try{const bmp=await createImageBitmap(file);const sc=Math.min(1,1800/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-  return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.82))}catch{return file}}
+// Jedes Foto wird neu gespeichert, damit Aufnahmeort und Gerät wegfallen. Geht das nicht, wird es nicht hochgeladen: nie das Original
+async function shrink(file){let bmp;
+ try{bmp=await createImageBitmap(file)}catch{ // manche Browser lesen HEIC nur über ein Bild-Element
+  const u=URL.createObjectURL(file);try{bmp=new Image();bmp.src=u;await bmp.decode()}catch{throw Object.assign(new Error('foto'),{foto:1})}finally{URL.revokeObjectURL(u)}}
+ const W=bmp.naturalWidth||bmp.width,H=bmp.naturalHeight||bmp.height,sc=Math.min(1,1800/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.round(W*sc);c.height=Math.round(H*sc);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+ const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));if(!b)throw Object.assign(new Error('foto'),{foto:1});return b}
 async function upload(file,priv){
- const isPdf=file.type==='application/pdf';
+ const isPdf=file.type==='application/pdf'||(!file.type&&/\.pdf$/i.test(file.name||''));
  if(!isPdf&&!/^image\//.test(file.type)&&file.type!==''){toast('Nur Fotos oder PDFs.');return null}
  if(file.size>40e6){toast('Datei ist zu groß (max. 40 MB).');return null}
  toast(isPdf?'PDF wird verschlüsselt und hochgeladen …':'Foto wird verschlüsselt und hochgeladen …');
@@ -224,7 +227,7 @@ async function upload(file,priv){
   try{if(!navigator.onLine)throw{};const r=await putFile(fpath(id),bytes,'Datei');FILES[fpath(id)]=r.content.sha}
   catch(e){if(e&&e.status)throw e;await idb.set('up:'+id,{path:fpath(id),bytes});const q=(await idb.get('upq'))||[];q.push(id);await idb.set('upq',q);toast('Offline: Foto wird später verschlüsselt hochgeladen.')}
   return{id,t:isPdf?'pdf':'img',type,...(priv?{k:'p'}:{})}}
- catch(e){toast(e.status===401?'Hochladen abgelehnt: Zugangsschlüssel prüfen.':'Hochladen fehlgeschlagen.');return null}}
+ catch(e){toast(e.foto?'Dieses Foto lässt sich nicht lesen. Bitte als JPG speichern und noch einmal versuchen.':e.status===401?'Hochladen abgelehnt: Zugangsschlüssel prüfen.':'Hochladen fehlgeschlagen.');return null}}
 async function fileURL(id,type,pk){if(URLS[id])return URLS[id];const sha=FILES[fpath(id)];if(pk&&!PKEY)return null;
  try{const loc=sha?null:await idb.get('up:'+id);if(!sha&&!loc)return null;const pl=await dec(loc?loc.bytes:await blob(sha,true),(pk?'pfiles/':'files/')+id,pk?PKEY:KEY);return URLS[id]=URL.createObjectURL(new Blob([pl],{type:type||'image/jpeg'}))}catch{return null}}
 // Foto oder PDF zwischen gemeinsamem und privatem Schlüssel umziehen: entschlüsseln, neu verschlüsseln, als neue Datei ablegen
