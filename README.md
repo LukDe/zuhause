@@ -345,3 +345,15 @@ Mehr → Notfall: Vorrat, Bezahlen, Absprachen, Papier und Digitales zum Abhaken
 ## Sicherung
 
 Mehr → Haushalt → „Sicherung herunterladen“ speichert alle gemeinsamen Einträge als verschlüsselte Datei. Das Export-Passwort wird dabei einmal angezeigt – gut aufheben. Öffnen lässt sie sich über „Daten importieren“. Zusätzlich bleibt jede Änderung als Version im Daten-Repo erhalten (Git-Historie, verschlüsselt).
+
+## Tests
+
+Jede Änderung wird automatisch geprüft (Actions → Tests), mit erfundenen Daten und einem nachgestellten GitHub:
+
+- **Rechenkern** (`kern.js`): Abgleich zwischen Geräten, Kontoauszüge, Belege, Energie. Diese Datei enthält nur Rechnungen, keine Oberfläche.
+- **Ganze App im Browser:** Haushalt gründen, zweites Handy, offline erfassen, gleichzeitig ändern, falsche PIN, alle Seiten öffnen, Start ohne Netz.
+- **Dateien:** alles offline verfügbar, Sicherheitsregel unverändert, keine Zugangsschlüssel im Code.
+
+Von Hand: `cd tests && npm install && npx playwright install chromium && npm test`. Änderungen am besten als Pull Request, dann sind die Tests grün, bevor etwas auf die Handys kommt.
+
+Kommt eine neue Version, während die App offen ist, erscheint ein Hinweis „Neu laden“. Von selbst lädt sie nicht neu.
