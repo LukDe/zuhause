@@ -170,6 +170,10 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Umsätze werden einzeln mit dem verglichen, was schon da ist: erst dieselbe Zeile, dann gleicher Betrag bis drei Tage daneben. Ein Eintrag kann nur einen Umsatz erklären, zwei gleiche Käufe am selben Tag bleiben also zwei.
 - **Neu anfangen** (Mehr → Import-Verlauf & Doppelte): löscht die eigenen hochgeladenen Umsätze gesammelt, auf Wunsch auch gelernte Zuordnungen. Eine mit dem privaten Schlüssel verschlüsselte Sicherung bleibt 30 Tage auf diesem Gerät.
 
+## Töpfe und Herkunft
+
+Geld → Töpfe → Topf antippen zeigt alle Zahlungen des Monats. Jede Zahlung trägt ihre Herkunft (Splitwise, Kontoauszug, Apple Pay, Bon, automatisch, von Hand), lässt sich danach filtern und direkt in einen anderen Topf legen. „Ohne Topf“ hat dieselbe Ansicht.
+
 ## Chat
 
 - Reaktionen, Antworten mit Bezug, Anheften (bis zu drei), Suche, Fotos, Sprachnachrichten (bis drei Minuten) und Abstimmungen. Alles liegt verschlüsselt im Daten-Repo, auch die Aufnahmen.
