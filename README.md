@@ -165,6 +165,11 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Die Antworten stecken in der App, passen zur Seite und funktionieren ohne Internet. Es wird keine KI und kein Dienst gefragt.
 - **Fragen und Tipps** gehen an eine Person im Raum (einstellbar) und liegen verschlüsselt im Daten-Repo. Alle im Raum können sie lesen. Alternativ lässt sich eine Frage über WhatsApp, Signal oder Mail teilen.
 
+## Kontoauszüge
+
+- Umsätze werden einzeln mit dem verglichen, was schon da ist: erst dieselbe Zeile, dann gleicher Betrag bis drei Tage daneben. Ein Eintrag kann nur einen Umsatz erklären, zwei gleiche Käufe am selben Tag bleiben also zwei.
+- **Neu anfangen** (Mehr → Import-Verlauf & Doppelte): löscht die eigenen hochgeladenen Umsätze gesammelt, auf Wunsch auch gelernte Zuordnungen. Eine mit dem privaten Schlüssel verschlüsselte Sicherung bleibt 30 Tage auf diesem Gerät.
+
 ## Chat
 
 - Reaktionen, Antworten mit Bezug, Anheften (bis zu drei), Suche, Fotos, Sprachnachrichten (bis drei Minuten) und Abstimmungen. Alles liegt verschlüsselt im Daten-Repo, auch die Aufnahmen.
