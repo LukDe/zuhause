@@ -78,6 +78,31 @@ for (const f of ls(path.join(D, 'q'))) {
   if (again && !reached && now - at < 6 * 36e5) continue;
   fs.rmSync(f); sent[id] = now;
 }
+// Auslöser für Orte: push/go/<Code>-<Zeit>.json nennt nur einen Code, die Meldungen dazu liegen verschlüsselt in push/ort/
+const los = new Set();
+for (const f of ls(path.join(D, 'go'))) {
+  const m = /^([a-z0-9]{4,16})-(\d+)$/.exec(path.basename(f, '.json'));
+  fs.rmSync(f); changed = true;
+  if (m && now - Number(m[2]) < 6 * 36e5 && !(now - (sent['ort-' + m[1]] || 0) < 20 * 6e4)) los.add(m[1]);
+}
+for (const c of los) {
+  for (const f of ls(path.join(D, 'ort'))) {
+    const b = path.basename(f, '.json');
+    if (b !== c && !b.startsWith(c + '-')) continue;
+    for (const q of (rd(f) || {}).q || []) {
+      if (q.ab && now < q.ab || q.bis && now > q.bis) continue;
+      for (const s of subs) {
+        if (!(q.to || []).includes(s.m)) continue;
+        try {
+          const { st, why } = await send(s, q.p, 6 * 3600, true);
+          if (st === 404 || st === 410) fs.rmSync(s.f, { force: true });
+          else if (st >= 400) { console.log('Push-Dienst antwortet', st, why); bad = { st, why }; }
+          else { n++; good++; sent['ort-' + c] = now; }
+        } catch (e) { console.log('Fehler beim Senden', e.message); bad = { st: 0, why: 'netz' }; }
+      }
+    }
+  }
+}
 for (const [k, t] of Object.entries(sent)) if (now - t > 14 * 864e5) { delete sent[k]; changed = true; }
 if (changed) fs.writeFileSync(sentF, JSON.stringify(sent));
 if (good || bad) fs.writeFileSync(path.join(D, 'status.json'), JSON.stringify({ at: now, ok: good, ...(bad || {}) })); // ohne Inhalte, damit die App Fehler zeigen kann

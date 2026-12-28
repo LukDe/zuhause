@@ -44,10 +44,25 @@ async function med(s){try{const c=JSON.parse(Data.fromBase64String(s.replace(/-/
   let i=0;for(const[t,w,x]of c.l){const[h,m]=String(t).split(':').map(Number);if(!(h>=0&&h<24&&m>=0&&m<60))continue;const n=new Notification();n.identifier='zuhause-med-'+i++;n.threadIdentifier='zuhause-med';n.title='Zuhause';n.body=x?'💊 '+x:'🔔 Deine Erinnerung für '+t+' Uhr';n.sound='default';if(/^https:\/\//.test(c.u||''))n.openURL=c.u;
     if(w>=0)n.setWeeklyTrigger(w+1,h,m,true);else n.setDailyTrigger(h,m,true);await n.schedule()}
   return say(i?'Erinnerungen gestellt':'Erinnerungen ausgeschaltet',i?i+(i===1?' Uhrzeit ist':' Uhrzeiten sind')+' gestellt. Kommt nichts an: iPhone-Einstellungen, Mitteilungen, Scriptable erlauben.':'Auf diesem iPhone erinnert dich nichts mehr.')}catch(e){return say('Das hat nicht geklappt','Tippe in Zuhause nochmal auf „Übertragen“.')}}
+// Listen zur Uhrzeit: liegen nur auf diesem iPhone. Jede Übertragung ersetzt alle alten
+async function lst(s){try{const c=JSON.parse(Data.fromBase64String(s.replace(/-/g,'+').replace(/_/g,'/')).toRawString());if(!Array.isArray(c.l)||c.l.length>40)throw 0;
+  const old=(await Notification.allPending()).filter(n=>n.threadIdentifier==='zuhause-liste').map(n=>n.identifier);if(old.length)await Notification.removePending(old);
+  let i=0;for(const[t,a,b]of c.l){if(!(t>Date.now()))continue;const n=new Notification();n.identifier='zuhause-liste-'+i++;n.threadIdentifier='zuhause-liste';n.title='📝 '+String(a);n.body=String(b||'');n.sound='default';n.setTriggerDate(new Date(t));await n.schedule()}
+  return say(i?'Listen gestellt':'Keine Uhrzeit offen',i?i+(i===1?' Liste meldet':' Listen melden')+' sich zur eingestellten Uhrzeit.':'Auf diesem iPhone ist nichts mehr gestellt.')}catch(e){return say('Das hat nicht geklappt','Tippe in Zuhause nochmal auf „Auf dem iPhone stellen“.')}}
+// Auslöser für einen Ort: schickt nur den Code. Welcher Ort und welche Liste das ist, steht nirgends im Klartext
+async function ort(code){code=String(code||'').trim().toLowerCase();if(!/^[a-z0-9]{4,16}$/.test(code))return say('Der Text fehlt','Kopiere ihn in Zuhause bei der Liste noch einmal.');const c=cfg();if(!c)return say('Noch nicht verbunden','Öffne Zuhause und tippe bei Gesundheit oder Apple Pay auf „Verbinden“.');
+  try{const g=await api(c,'GET',null,'push/ort');if(g.s===401||g.s===403)return say('Zugang abgelehnt','Bitte in Zuhause neu verbinden.');if(!Array.isArray(g.j)||!g.j.some(f=>f.name===code+'.json'||String(f.name).startsWith(code+'-')))return say('Keine offene Liste für diesen Ort');
+    const p=await api(c,'PUT',{message:'Update',content:Data.fromString(JSON.stringify({at:Date.now()})).toBase64String(),branch:c.b},'push/go/'+code+'-'+Date.now()+'.json');if(p.s!==200&&p.s!==201)return say('Nicht übertragen','Antwort '+p.s);
+    const r=new Request('https://api.github.com/repos/'+c.r+'/dispatches');r.method='POST';r.timeoutInterval=25;r.headers={Authorization:'Bearer '+c.t,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'};r.body=JSON.stringify({event_type:'push'});await r.loadString();
+    return say('Ausgelöst','Der Push kommt in etwa einer Minute.')}
+  catch(e){const n=new Notification();n.title='📝 Zuhause';n.body='Für diesen Ort könnte eine Liste offen sein. Gerade ist kein Netz da.';n.sound='default';await n.schedule();return'Kein Netz'}}
 let result;
 try{const qp=args.queryParameters||{},q=qp.setup,sp=args.shortcutParameter,tx=typeof sp==='string'&&sp?sp:(args.plainTexts||[])[0];
   if(q)result=await setup(q);
   else if(qp.med!==undefined)result=await med(qp.med);
+  else if(qp.lst!==undefined)result=await lst(qp.lst);
+  else if(qp.ort)result=await ort(qp.ort);
+  else if(tx&&/^\s*#ort\s/i.test(tx))result=await ort(tx.replace(/^\s*#ort\s+/i,''));
   else if(qp.test)result=await event('#zahlung\n1,00 €\n#haendler\nTest aus Zuhause');
   else if(tx&&/^\s*#zahlung/i.test(tx))result=await event(tx);
   else if(tx)result=await send(tx);

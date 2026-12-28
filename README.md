@@ -167,6 +167,12 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Ein Gerät, das Monate aus war, bringt Gelöschtes nicht zurück.
 - **Zugangsschlüssel erneuern:** neuen Schlüssel bei GitHub anlegen und auf einem Gerät eintragen, solange der alte noch gilt. Er geht verschlüsselt an die anderen Geräte. Ist er schon abgelaufen, reicht eine neue Einladung; Daten auf dem Gerät bleiben erhalten.
 
+## Listen zur Uhrzeit oder am Ort
+Liste öffnen → **⏰ Uhrzeit oder Ort**.
+- **Uhrzeit:** Der stündliche Job schickt den Push in der Stunde davor. Auf die Minute meldet sich das Handy selbst, am iPhone über Scriptable, sonst über einen Kalendereintrag.
+- **Ort:** Eine Web-App bekommt im Hintergrund keinen Standort. Auf dem iPhone löst deshalb eine Kurzbefehle-Automation (Ankunft, Verlassen, CarPlay oder Bluetooth) das Scriptable-Skript aus. Es legt nur einen Code in `push/go/` ab, der Job verschickt dann die verschlüsselten Meldungen aus `push/ort/`. Der Standort wird nirgends gespeichert oder übertragen.
+- **Offene App:** Auf Wunsch sieht die App beim Öffnen nach, ob du an einem eurer Orte bist. Das bleibt auf dem Gerät.
+
 ## Hilfe in der App
 
 - In den ersten zehn Nutzungen steht auf jeder Seite ein **„i“**. Danach: Mehr → Hilfe und Fragen, dort lässt es sich auch dauerhaft einschalten. In der einfachen Ansicht bleibt es immer.
