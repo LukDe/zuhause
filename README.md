@@ -165,6 +165,10 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Die Antworten stecken in der App, passen zur Seite und funktionieren ohne Internet. Es wird keine KI und kein Dienst gefragt.
 - **Fragen und Tipps** gehen an eine Person im Raum (einstellbar) und liegen verschlüsselt im Daten-Repo. Alle im Raum können sie lesen. Alternativ lässt sich eine Frage über WhatsApp, Signal oder Mail teilen.
 
+## Eigenes Notizprogramm (freiwillig)
+
+Wer Obsidian nutzt, kann Eigenes dorthin übergeben: Entscheidungen, Vorhaben, Checklisten, Rezepte, freie Gedanken und aus dem eigenen Haushalt auch Monatsübersichten, Verträge, Finanzen und Gesundheitsakte. Aus Familien- und Firmenräumen werden nur Beschlüsse und Notizen vorgeschlagen, ohne Namen und Belege. Die Funktion ist überall ausgeblendet und wird je Gerät verbunden: in der Hilfe „Notizprogramm“ eintippen. Die Übergabe geht über einen `obsidian://`-Link an die App auf demselben Gerät, ohne Netzzugriff und ohne Schlüssel. Jede Notiz wird vorher angezeigt. Zugangsschlüssel werden gesperrt, bei Kontonummern, Namen aus dem Raum und eigenen Warnwörtern wird nachgefragt. In Familien- und Firmenräumen sind Kontonummern gesperrt und auch Beträge lösen eine Nachfrage aus. In Obsidian gilt der Schutz dieser App nicht mehr.
+
 ## Kontoauszüge
 
 - Umsätze werden einzeln mit dem verglichen, was schon da ist: erst dieselbe Zeile, dann gleicher Betrag bis drei Tage daneben. Ein Eintrag kann nur einen Umsatz erklären, zwei gleiche Käufe am selben Tag bleiben also zwei.
