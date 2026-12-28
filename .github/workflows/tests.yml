@@ -18,6 +18,6 @@ jobs:
         working-directory: tests
       - run: npx playwright install --with-deps chromium
         working-directory: tests
-      - run: for f in app.js kern.js firma.js sw.js notfall.js; do node --check "$f"; done
+      - run: for f in app.js kern.js firma.js steuer.js sw.js notfall.js; do node --check "$f"; done
       - run: npm test
         working-directory: tests

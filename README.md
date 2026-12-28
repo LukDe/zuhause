@@ -106,6 +106,14 @@ Mehr → Kompass. Braucht den privaten Bereich, rechnet nur auf dem Gerät und n
 - **Einkommen:** Regelmäßige Eingänge zählen mit Termin, schwankende als mittlerer Monat. Bleibt ein regelmäßiger Eingang aus, rechnet die App nicht mehr damit und sagt es. Gleicht ein Haushalt länger als 100 Tage nichts aus, zählt in der Vorschau, was wirklich vom eigenen Konto abgeht.
 - **Grenzen:** Schätzung, keine Beratung. Keine Bankanbindung, keine Zufallssimulation. Verträge ohne ersten Termin werden auf den Monatsanfang verteilt.
 
+## Meine Steuer (nur für dich)
+Unter **Mehr → Meine Steuer** bereitet die App die private Einkommensteuererklärung vor. Alles liegt verschlüsselt im privaten Bereich.
+- **Vorschläge:** Sie sucht in den eigenen Ausgaben nach Absetzbarem und zählt nur den eigenen Anteil. Ein „Nein“ merkt sie sich je Händler.
+- **Schätzung:** Erstattung oder Nachzahlung mit Rechenweg, für 2025 und 2026 (`steuer.js`). Für spätere Jahre rechnet sie mit den letzten bekannten Werten und sagt das dazu.
+- **Übersicht:** nach den Formularen von Mein ELSTER sortiert, mit Aufgaben und Fristen, zum Drucken oder als Mappe mit Belegen. Die Mappe ist nicht verschlüsselt.
+- **Firmenanteil:** Im Firmenraum unter „Zahlen“ lässt sich der eigene Gewinnanteil übernehmen, nur auf demselben Gerät und erst nach Bestätigung.
+- **Grenzen:** Kein Versand ans Finanzamt, kein Ersatz für Steuerberatung. Kapitalerträge, Vermietung, Ausland, Kinderfreibetrag und Riester sind in der Schätzung nicht enthalten.
+
 ## Wohnen (Energie und Wartung)
 
 Mehr → Wohnen.

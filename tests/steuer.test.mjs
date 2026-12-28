@@ -1,0 +1,16 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+vm.runInThisContext(fs.readFileSync(new URL('../steuer.js',import.meta.url),'utf8')+';globalThis.ST=ST');
+const c=o=>ST.calc({y:2026,...o});
+test('Tarif 2025 und 2026',()=>{for(const[x,y,z,w]of[[12348,2026,0,0],[12349,2026,0,0],[17799,2026,0,1034],[50000,2026,0,10548],[69878,2026,0,18213],[277825,2026,0,105550],[277826,2026,0,105551],[50000,2025,0,10691],[100000,2026,1,21096]])assert.equal(ST.tarif(x,y,z),w,x+' '+y);let v=0;for(let x=0;x<3e5;x+=37){const t=ST.tarif(x,2026);assert.ok(t>=v);v=t}});
+test('Fristen fallen nie auf Wochenende',()=>{assert.equal(ST.frist(2026,1),'2027-08-02');assert.equal(ST.frist(2025,1),'2026-07-31');assert.equal(ST.frist(2026,0),'2030-12-31')});
+test('Arbeitsweg',()=>{assert.equal(ST.fahrt(20.9,220,2026),1672);assert.equal(ST.fahrt(30,200,2025),1960);assert.equal(ST.fahrt(80,220,2026),4500);assert.equal(ST.fahrt(80,220,2026,1),6688)});
+test('Zumutbare Belastung stufenweise',()=>{assert.equal(ST.zumutbar(60000,0,0),3535.3);assert.equal(ST.zumutbar(10000,0,1),200)});
+test('Pauschbetrag, Gewerkschaft und Homeoffice',()=>{const b={br:40000,ls:0};assert.equal(c({...b,wk:500}).wk,1230);assert.equal(c({...b,wk:500,gew:300}).wk,1530);assert.equal(ST.calc({y:2025,...b,wk:500,gew:300}).wk,1230);assert.equal(c({...b,ho:300}).wk,1260);assert.equal(c({br:800,ls:0}).eN,0)});
+test('Haushaltsnahes gedeckelt, nie unter null',()=>{const x=c({br:60000,ls:0,hw:9000,dl:30000});assert.equal(x.e35a,5200);assert.equal(c({br:14000,ls:100,hw:6000}).est,0);assert.equal(c({br:14000,ls:100,hw:6000}).erg,100)});
+test('Gewerbesteuer wird höchstens in Höhe der gezahlten angerechnet',()=>{const x=c({F:[{art:'G',g:60000,mess:1000,gst:3500}]});assert.equal(x.e35,3500);assert.equal(c({F:[{art:'G',g:60000,mess:1000,gst:4500}]}).e35,4000);assert.equal(c({F:[{art:'L',g:60000,mess:1000,gst:4500}]}).e35,0)});
+test('Lohnersatz erhöht nur den Satz',()=>{const a=c({br:30000,ls:0}),b=c({br:30000,ls:0,le:10000});assert.equal(a.zve,b.zve);assert.ok(b.t>a.t)});
+test('Soli erst über der Freigrenze',()=>{assert.equal(c({sonst:60000}).soli,0);assert.ok(c({sonst:120000}).soli>0)});
+test('Spenden bis 20 %, Parteien zur Hälfte',()=>{assert.equal(c({sonst:20000,sp:9000}).sp,4000);assert.equal(c({sonst:60000,partei:1000}).e34,500);assert.equal(ST.calc({y:2025,sonst:60000,partei:3000}).e34,825)});
+test('Verlust aus der Firma mindert',()=>{assert.ok(c({br:50000,ls:9000,F:[{art:'G',g:-10000}]}).erg>c({br:50000,ls:9000}).erg)});
+test('Leere und kaputte Angaben',()=>{for(const o of[{},{br:'',ls:'x'},{br:'-5'},{F:[{}]}])for(const v of Object.values(c(o)))assert.ok(Number.isFinite(v))});
+test('Erkennung',()=>{for(const[t,k]of[['Schornsteinfeger Muster','hw'],['Textilreinigung Blitz',''],['Fahrschule Los',''],['Aufrundung Spende',''],['Hundesitter Kim','dl'],['Supermarkt',''],['Rohrreinigung 24','hw'],['Gebäudereinigung Nord','dl'],['Finanzamt Mitte','vz']])assert.equal(ST.rat(t,''),k,t)});
