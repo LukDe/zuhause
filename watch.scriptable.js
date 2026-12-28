@@ -38,9 +38,16 @@ async function send(text){const c=cfg();if(!c)return say('Noch nicht verbunden',
   return say('Nicht übertragen','Bitte später nochmal.')}
 async function setup(s){try{const c=JSON.parse(Data.fromBase64String(s.replace(/-/g,'+').replace(/_/g,'/')).toRawString());if(!c.r||!c.t||!c.k||!c.f)throw 0;
   Keychain.set(KEY,JSON.stringify(c));if(Keychain.contains(LAST))Keychain.remove(LAST);return say('Verbunden','Der Zugang liegt jetzt im Schlüsselbund dieses iPhones. Weiter geht es mit dem Kurzbefehl.')}catch(e){return say('Das hat nicht geklappt','Tippe in Zuhause nochmal auf „Verbinden“.')}}
+// Erinnerungen ans Einnehmen: liegen nur auf diesem iPhone. Jede Übertragung ersetzt alle alten
+async function med(s){try{const c=JSON.parse(Data.fromBase64String(s.replace(/-/g,'+').replace(/_/g,'/')).toRawString());if(!Array.isArray(c.l)||c.l.length>60)throw 0;
+  const old=(await Notification.allPending()).filter(n=>n.threadIdentifier==='zuhause-med').map(n=>n.identifier);if(old.length)await Notification.removePending(old);
+  let i=0;for(const[t,w,x]of c.l){const[h,m]=String(t).split(':').map(Number);if(!(h>=0&&h<24&&m>=0&&m<60))continue;const n=new Notification();n.identifier='zuhause-med-'+i++;n.threadIdentifier='zuhause-med';n.title='Zuhause';n.body=x?'💊 '+x:'🔔 Deine Erinnerung für '+t+' Uhr';n.sound='default';if(/^https:\/\//.test(c.u||''))n.openURL=c.u;
+    if(w>=0)n.setWeeklyTrigger(w+1,h,m,true);else n.setDailyTrigger(h,m,true);await n.schedule()}
+  return say(i?'Erinnerungen gestellt':'Erinnerungen ausgeschaltet',i?i+(i===1?' Uhrzeit ist':' Uhrzeiten sind')+' gestellt. Kommt nichts an: iPhone-Einstellungen, Mitteilungen, Scriptable erlauben.':'Auf diesem iPhone erinnert dich nichts mehr.')}catch(e){return say('Das hat nicht geklappt','Tippe in Zuhause nochmal auf „Übertragen“.')}}
 let result;
 try{const qp=args.queryParameters||{},q=qp.setup,sp=args.shortcutParameter,tx=typeof sp==='string'&&sp?sp:(args.plainTexts||[])[0];
   if(q)result=await setup(q);
+  else if(qp.med!==undefined)result=await med(qp.med);
   else if(qp.test)result=await event('#zahlung\n1,00 €\n#haendler\nTest aus Zuhause');
   else if(tx&&/^\s*#zahlung/i.test(tx))result=await event(tx);
   else if(tx)result=await send(tx);
