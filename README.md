@@ -167,6 +167,9 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Ein Gerät, das Monate aus war, bringt Gelöschtes nicht zurück.
 - **Zugangsschlüssel erneuern:** neuen Schlüssel bei GitHub anlegen und auf einem Gerät eintragen, solange der alte noch gilt. Er geht verschlüsselt an die anderen Geräte. Ist er schon abgelaufen, reicht eine neue Einladung; Daten auf dem Gerät bleiben erhalten.
 
+## @ in Listen
+In Checklisten und auf der Einkaufsliste lassen sich mit **@** Menschen, Tiere, deren Futter, Fahrzeuge, Anschaffungen und freie Gegenstände erwähnen. Erwähnte Personen bekommen eine verschlüsselte Meldung, bei Aufgaben ist die Person gleich eingetragen. Private Listen melden nichts. Antippen einer Erwähnung zeigt alles Offene dazu, Antippen eines Eintrags ändert ihn.
+
 ## Listen zur Uhrzeit oder am Ort
 Liste öffnen → **⏰ Uhrzeit oder Ort**.
 - **Uhrzeit:** Der stündliche Job schickt den Push in der Stunde davor. Auf die Minute meldet sich das Handy selbst, am iPhone über Scriptable, sonst über einen Kalendereintrag.
