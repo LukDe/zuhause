@@ -182,6 +182,32 @@ Geld → Töpfe → Topf antippen zeigt alle Zahlungen des Monats. Jede Zahlung 
 - Der Chat gehört allen im Raum. Einzelchats gibt es nicht, weil alle Geräte denselben Schlüssel haben.
 - Gelöschte Nachrichten verschwinden aus der App, ältere verschlüsselte Fassungen bleiben im Verlauf des Daten-Repos.
 
+## Räume
+
+Jeder Raum hat ein eigenes privates Daten-Repo, ein eigenes Passwort und eigene Mitglieder. Unter **Räume → Neuer Raum** stehen Vorlagen bereit (Zuhause, Familie, Firma, WG, Verein, Reise und weitere) oder man stellt sich die Werkzeuge selbst zusammen.
+
+- **Wechseln:** oben auf den Raumnamen tippen. Die App öffnet die Stelle, an der man zuletzt war.
+- **Entsperren:** Ein Raum, der seit dem Öffnen der App schon entsperrt wurde, fragt beim Wechsel nicht noch einmal. Dafür liegt ein zufälliger Sitzungsschlüssel im Kurzzeitspeicher des Tabs. Neuladen, Schließen oder längere Zeit im Hintergrund beenden das. Auf Wunsch öffnet einmal Entsperren alle eigenen Räume. Räume ohne Gerätesperre nehmen daran nicht teil.
+
+## Firmenraum (freiwillig)
+
+Für Firmen mit mehreren Beteiligten. Alle im Raum sehen alles und haben die gleichen Rechte. Der Rechenkern steht in `firma.js`.
+
+- **Einlesen:** viele Dateien auf einmal, auch als ZIP: PDF, Fotos, E-Rechnungen (UBL, CII, ZUGFeRD), Kontoauszüge (CSV, CAMT, MT940, PDF), Bescheide. Alles wird auf dem Gerät gelesen und danach verschlüsselt gespeichert, jeweils bis zu 15 Dateien in einem Paket.
+- **Nicht raten:** Ein Betrag gilt nur als sicher, wenn Netto, Steuer und Brutto zusammenpassen und bei Fotos zwei Lesungen übereinstimmen. Ein PDF-Auszug wird nur übernommen, wenn Anfangsstand plus Umsätze den Endstand ergibt. Alles andere wird gefragt.
+- **Zahlen:** EÜR nach Zufluss, Kennzahlen für die Umsatzsteuer-Voranmeldung, Abschreibungen, Einlagen und Entnahmen je Person, Journal mit Konten nach SKR03 oder SKR04, Gewinn- und Verlustrechnung und Bilanz als Entwurf.
+- **Planung:** Liquidität für zwölf Monate mit Szenarien, Unternehmensplan mit Soll-Ist-Vergleich und Gewinnschwelle.
+- **Festschreiben:** sperrt ein Geschäftsjahr und bildet einen Prüfwert (SHA-256) über alle Einträge. Danach gibt es nur Gegenbuchungen. Änderungen an der App vorbei werden nicht verhindert, aber erkannt.
+- **Übergabe aus dem Haushalt:** nur ausgewählte Einträge, nur auf demselben Gerät, erst nach Bestätigung im Firmenraum sichtbar.
+- **Grenzen:** keine geprüfte Buchhaltungssoftware, keine Übertragung an ELSTER, keine E-Bilanz, kein Kassenbuch, kein Ersatz für Steuerberatung.
+
+## Doppelte Sicherung
+
+Unter **Mehr → Doppelte Sicherung** in jedem Raum. Kopiert werden immer nur die schon verschlüsselten Dateien.
+
+- **Zweitspeicher:** ein zweites privates Repo, am besten im Konto einer anderen Person. Die App gleicht einmal am Tag ab und löscht dort nie etwas. Fällt der Hauptspeicher aus, verbindet man sich mit dem Zweitspeicher und dem bisherigen Raum-Passwort.
+- **Sicherungsdatei:** ZIP zum Selbstaufbewahren, vollständig oder nur Neues, mit Lesbarkeitsprüfung und Wiederherstellung in ein leeres Repo.
+
 ## Familienraum (freiwillig)
 
 **Einkaufs- und Checklisten** hat auch der Familienraum: unter Planen, auf der Startseite und im Plus-Menü. Eine Hauptliste für alle, dazu eigene Listen, etwa für ein Fest oder zum Mitbringen.
@@ -354,7 +380,7 @@ Mehr → Haushalt → „Sicherung herunterladen“ speichert alle gemeinsamen E
 
 Jede Änderung wird automatisch geprüft (Actions → Tests), mit erfundenen Daten und einem nachgestellten GitHub:
 
-- **Rechenkern** (`kern.js`): Abgleich zwischen Geräten, Kontoauszüge, Belege, Energie. Diese Datei enthält nur Rechnungen, keine Oberfläche.
+- **Rechenkern** (`kern.js`): Abgleich zwischen Geräten, Kontoauszüge, Belege, Energie. Diese Datei enthält nur Rechnungen, keine Oberfläche. `firma.js` ist das Gegenstück für den Firmenraum.
 - **Ganze App im Browser:** Haushalt gründen, zweites Handy, offline erfassen, gleichzeitig ändern, falsche PIN, alle Seiten öffnen, Start ohne Netz.
 - **Dateien:** alles offline verfügbar, Sicherheitsregel unverändert, keine Zugangsschlüssel im Code.
 
