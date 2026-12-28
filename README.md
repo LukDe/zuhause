@@ -317,6 +317,8 @@ Mehr → Gesundheit. Zwei getrennte Bereiche:
 
 **Nachfrage nach Bewegung:** Der Kurzbefehl überträgt nur Tageswerte, einzelne Trainings kommen nur mit dem Health-Export. Liegen Schritte oder Trainingsminuten deutlich über dem eigenen Mittel, fragt die App (nur diese Person) auf der Startseite und unter „Zusammen“, was es war. Kommt dasselbe Training später per Export, wird es nicht noch einmal vorgeschlagen.
 
+**Krank:** Infekte lassen sich mit Beginn, Ende, Temperatur und Beschwerden je Tag eintragen. Kranke Tage und die Zeit kurz davor und danach zählen nicht zu den Normalwerten. Die App vergleicht die Werte davor und währenddessen, zeigt, ab wann sie wieder normal sind, setzt Bewegungsziele aus und lässt das Training pausieren, danach folgt ein leichter Wiedereinstieg. Die Pausen sind vorsichtig gewählt und ersetzen keinen ärztlichen Rat.
+
 **Automatisch von der Watch (iPhone):** Ein Kurzbefehl liest Health, die App [Scriptable](https://scriptable.app) verschlüsselt den Text auf dem iPhone und legt ihn als eine Datei `w/….bin` ins Daten-Repo (`watch.scriptable.js`, enthält TweetNaCl). Verschlüsselt wird mit dem öffentlichen Schlüssel der Person (X25519, XSalsa20-Poly1305, pro Paket ein neues Schlüsselpaar), der geheime Schlüssel liegt nur im privaten Bereich. Das Skript enthält keine Zugangsdaten: „Verbinden“ übergibt Repo-Name und Zugangsschlüssel an Scriptable, dort liegen sie im iOS-Schlüsselbund. Scriptable selbst bekommt die Werte zu sehen. Wird der Zugangsschlüssel erneuert, einmal neu verbinden.
 
 **Bargeld und Barkasse:** Abheben, Einzahlen und Zählen verschieben nur Geld und zählen nicht als Ausgabe. Mein Bargeld ist immer privat. Jede Firma hat eine eigene Barkasse. Sie ist eine Übersicht und ersetzt kein vorgeschriebenes Kassenbuch.
