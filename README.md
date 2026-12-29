@@ -167,6 +167,12 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Ein Gerät, das Monate aus war, bringt Gelöschtes nicht zurück.
 - **Zugangsschlüssel erneuern:** neuen Schlüssel bei GitHub anlegen und auf einem Gerät eintragen, solange der alte noch gilt. Er geht verschlüsselt an die anderen Geräte. Ist er schon abgelaufen, reicht eine neue Einladung; Daten auf dem Gerät bleiben erhalten.
 
+## Verschiedene Haushalte
+
+Allein, zu zweit, alleinerziehend, mit mehreren Kindern oder als WG: Beim Einrichten wählt man aus, wer hier wohnt. Wohnt nur eine erwachsene Person im Haushalt, fallen Ausgleich, gemeinsame Kasse und Aufteilung weg. Zieht jemand ein, sind sie wieder da. Offene Beträge mit ausgezogenen Personen bleiben sichtbar.
+
+**Wohnt woanders, wird unterstützt:** etwa erwachsene Kinder oder Großeltern. Unter Mehr → Haushalt anlegen, dann bei Ausgaben und Daueraufträgen unter „Für wen?“ auswählen. Geld → Analyse zeigt die Summe je Person für Monat und Jahr. Diese Personen bekommen keinen Zugang.
+
 ## @ in Listen
 In Checklisten und auf der Einkaufsliste lassen sich mit **@** Menschen, Tiere, deren Futter, Fahrzeuge, Anschaffungen und freie Gegenstände erwähnen. Erwähnte Personen bekommen eine verschlüsselte Meldung, bei Aufgaben ist die Person gleich eingetragen. Private Listen melden nichts. Antippen einer Erwähnung zeigt alles Offene dazu, Antippen eines Eintrags ändert ihn.
 
