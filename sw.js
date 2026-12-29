@@ -1,7 +1,7 @@
 // Offline-Hülle der App + Hintergrund-Aktualisierung.
 // Daten von api.github.com werden hier nie im Klartext gespeichert – nur die verschlüsselten Dateien.
-const C='zuhause-v96';
-const CORE=['./','index.html','kern.js','firma.js','steuer.js','app.js','manifest.webmanifest','vendor/argon2.umd.min.js','notfall.html','notfall.js','notfall.webmanifest','vendor/qrcode.min.js','vendor/jsqr.min.js','vendor/nacl-fast.min.js','watch.scriptable.js',
+const C='zuhause-v97';
+const CORE=['./','index.html','kern.js','firma.js','steuer.js','app.js','push-sw.js','manifest.webmanifest','vendor/argon2.umd.min.js','notfall.html','notfall.js','notfall.webmanifest','vendor/qrcode.min.js','vendor/jsqr.min.js','vendor/nacl-fast.min.js','watch.scriptable.js',
  'fonts/poppins-latin-400-normal.woff2','fonts/poppins-latin-600-normal.woff2','fonts/poppins-latin-700-normal.woff2','fonts/lilita-one-latin-400-normal.woff2',
  'icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
 // Belegerkennung (ca. 9 MB) – damit Bons auch ohne Internet gelesen werden können
@@ -38,10 +38,5 @@ async function bgRefresh(){
  await put('bgAt',Date.now())}
 self.addEventListener('periodicsync',e=>{if(e.tag==='zz-sync')e.waitUntil(bgRefresh().catch(()=>{}))});
 
-/* ---- Benachrichtigungen: Inhalt wird erst hier auf dem Gerät entschlüsselt ---- */
-self.addEventListener('push',e=>{e.waitUntil((async()=>{let d={},n={t:'Zuhause',b:'Es gibt Neues in eurem Haushalt.',u:'./'};
- try{d=e.data?e.data.json():{}}catch{}
- try{if(d.v===1){const h=await get('home'),k=await get('pushk',h&&/^[a-z0-9]{4,12}$/.test(h)?'zuhause-'+h:'zuhause');const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(d.iv)},k,unb64(d.ct));n={...n,...JSON.parse(new TextDecoder().decode(pt))}}else if(d.t)n={...n,...d}}catch{}
- await self.registration.showNotification(n.t,{body:n.b,tag:n.tag||undefined,renotify:!!n.tag,data:{u:n.u||'./'},icon:'icons/icon-192.png',badge:'icons/icon-192.png'})})())});
-self.addEventListener('notificationclick',e=>{e.notification.close();const n=new URL(e.notification.data?.u||'./',self.registration.scope);n.searchParams.set('raum','0');const u=n.href;
- e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(L=>{for(const c of L)if(c.url.startsWith(self.registration.scope)&&'focus' in c){c.navigate?.(u).catch(()=>{});return c.focus()}return clients.openWindow(u)}))});
+/* ---- Benachrichtigungen ---- */
+importScripts('push-sw.js');

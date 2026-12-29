@@ -200,7 +200,10 @@ Geld → Töpfe → Topf antippen zeigt alle Zahlungen des Monats. Jede Zahlung 
 - Reaktionen, Antworten mit Bezug, Anheften (bis zu drei), Suche, Fotos, Sprachnachrichten (bis drei Minuten) und Abstimmungen. Alles liegt verschlüsselt im Daten-Repo, auch die Aufnahmen.
 - **Aus Nachrichten werden Einträge:** Erkennt die App einen Einkauf, Termin, eine Aufgabe oder Auslage, schlägt sie es unter der Nachricht vor. Eingetragen wird erst nach dem Antippen. Die Erkennung läuft als feste Regeln auf dem Gerät, ohne KI und ohne Dienst. Der Eintrag zeigt im Chat immer den aktuellen Stand.
 - **Wichtig:** Nur bei diesen Nachrichten sehen alle, wer „Verstanden“ getippt hat. Sonst gibt es bewusst keine Lesebestätigung.
-- Der Chat gehört allen im Raum. Einzelchats gibt es nicht, weil alle Geräte denselben Schlüssel haben.
+- Der Chat „Alle“ gehört allen im Raum.
+- **Eigene Unterhaltungen** (Familienraum und selbst angelegte Räume): Oben im Chat auf „＋ Eigene“, Personen auswählen. Jede Unterhaltung hat einen eigenen zufälligen Schlüssel und eine eigene Datei. Jedes Gerät erzeugt ein Schlüsselpaar (ECDH P-256, nicht auslesbar), der Unterhaltungsschlüssel wird für jedes beteiligte Gerät einzeln verpackt. Die anderen im Raum können Texte, Fotos und Sprachnachrichten daraus nicht öffnen.
+- **Weitere Geräte** einer Person bekommen erst Zugang, wenn ein schon berechtigtes Gerät sie nach Vergleich der Prüfzahl freigibt. Das allererste Gerät einer Person gilt ohne Prüfung. Hat niemand mehr ein berechtigtes Gerät, ist der Verlauf verloren.
+- **Grenzen:** Im Daten-Repo ist erkennbar, dass es eine Unterhaltung gibt, wer beteiligt ist und wann geschrieben wurde. Wer später dazukommt, kann alles Bisherige lesen. Wer geht, kennt den alten Schlüssel; für Vertrauliches danach eine neue Unterhaltung beginnen.
 - Gelöschte Nachrichten verschwinden aus der App, ältere verschlüsselte Fassungen bleiben im Verlauf des Daten-Repos.
 
 ## Räume
@@ -256,7 +259,7 @@ Mehr → Familienraum. Ein eigener Raum für alle, die nicht im selben Haushalt 
 - **Unterstützen:** feste Aufgaben, wöchentlich wechselnd oder offen. Ist jemand laut Kalender weg, wird die Aufgabe frei.
 - **Zwei Zuhause:** vier Wechselmuster. Ein Tausch gilt erst nach Zusage der anderen Seite.
 - **Haus und Besitz:** Anteile, Vorhaben, daraus berechnete Rücklage, Belegung. **Geben und Leihen:** Darlehen, Einlagen, Schenkungen, Zeit, von beiden Seiten bestätigt.
-- **Grenzen:** Alle im Raum können alles lesen und technisch auch ändern. Wer ausscheidet, behält, was schon auf dem Handy liegt; Zugangsschlüssel und Passwort danach erneuern. Benachrichtigungen kommen auf jedem Handy nur aus einem Raum, wählbar unter Räume. Dorthin geht auch, was man aus anderen Apps teilt. Der Notfallmodus bleibt in dem Raum, in dem er eingerichtet wurde. Eine KI-Freigabe gibt es im Familienraum nicht. Vereinbarungen ersetzen keine vorgeschriebene Form (Notar, Satzung, Testament).
+- **Grenzen:** Alle im Raum können alles lesen (außer eigenen Unterhaltungen anderer) und technisch auch ändern. Wer ausscheidet, behält, was schon auf dem Handy liegt; Zugangsschlüssel und Passwort danach erneuern. Benachrichtigungen schaltet man in jedem Raum einzeln ein. Was man aus anderen Apps teilt, geht in den Hauptraum, wählbar unter Räume. Der Notfallmodus bleibt in dem Raum, in dem er eingerichtet wurde. Eine KI-Freigabe gibt es im Familienraum nicht. Vereinbarungen ersetzen keine vorgeschriebene Form (Notar, Satzung, Testament).
 
 ## Notfall-Dokumente
 
@@ -393,6 +396,8 @@ Mehr → Haushalt & Einstellungen → Benachrichtigungen → „Auf diesem Gerä
 
 - Die App legt Meldungen verschlüsselt in `push/` im privaten Daten-Repo ab. Der Job `.github/workflows/push.yml` (Vorlage in `datenrepo/github/`, ohne Punkt, weil GitHub Pages Punkt-Ordner nicht ausliefert) reicht sie stündlich bzw. sofort an eure Geräte weiter – Ende-zu-Ende verschlüsselt (Web Push). Den Inhalt kann nur die App auf euren Geräten lesen.
 - Die App versucht, den Job selbst ins Daten-Repo zu legen. Dafür braucht der Zugangsschlüssel zusätzlich **Workflows: Read and write**. Sonst die zwei Dateien (`push.yml`, `push.mjs`) von Hand ablegen.
+- Jeder Raum hat eine eigene Anmeldung: der erste über `sw.js`, jeder weitere über `push-sw.js` mit eigenem Bereich `r/<Raum>/`.
+- Meldungen aus eigenen Unterhaltungen sind mit deren Schlüssel verschlüsselt. Kennt ein Gerät ihn noch nicht, steht dort nur „Neue Nachricht“.
 - Private Erinnerungen kommen ohne Inhalt („Private Erinnerung“).
 - Jede Person wählt selbst: Chat, Aufgaben, Listen, Morgenübersicht.
 
