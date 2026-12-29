@@ -167,6 +167,19 @@ Der Job sieht die Termine beim Abholen kurz im Klartext auf einem GitHub-Server.
 - Ein Gerät, das Monate aus war, bringt Gelöschtes nicht zurück.
 - **Zugangsschlüssel erneuern:** neuen Schlüssel bei GitHub anlegen und auf einem Gerät eintragen, solange der alte noch gilt. Er geht verschlüsselt an die anderen Geräte. Ist er schon abgelaufen, reicht eine neue Einladung; Daten auf dem Gerät bleiben erhalten.
 
+## Karte für Windsurf-Orte
+
+Unter Hobbys → Orte → „Karte und Wind“ schiebt man den Startplatz unter das Kreuz und tippt am Ring an, aus welcher Richtung der Wind gut ist und wann nicht gestartet wird. Sobald eine Richtung als gut markiert ist, schlägt die App nur noch diese vor. Karten: basemap.de (© BKG, CC BY 4.0) in Deutschland, sonst OpenStreetMap. Sie werden erst nach dem Einschalten geladen und nicht für offline gespeichert. Der Anbieter sieht IP-Adresse und Kartenausschnitt.
+
+## Rettung: Passwort, Schlüssel oder Handy weg
+
+- **Zugangsschlüssel** (`github_pat_…`) verloren: kein Datenverlust, bei GitHub einen neuen erstellen.
+- **Raum-Passwort** vergessen: Auf einem noch verbundenen Gerät ein neues festlegen, das alte wird dafür nicht gebraucht.
+- **Notfallblatt:** Mehr → Haushalt & Einstellungen → Rettung. Ein Blatt mit zufälligem Code (130 Bit) und QR-Code. Unter `r/` liegt der Raumschlüssel, verschlüsselt mit diesem Code. Man braucht Blatt und Zugriff auf das Daten-Repo. Zugangsschlüssel und Passwort stehen nicht darauf. Auf Wunsch rettet es auch den eigenen Bereich.
+- Als gesichert gilt es erst, wenn die letzten vier Zeichen vom Blatt eingegeben wurden. Zweimal im Jahr fragt die App nach.
+- Ein neues Raum-Passwort macht alle Blätter ungültig. Einzelne Blätter lassen sich ebenfalls ungültig machen. Wer vorher eine Kopie des Daten-Repos gezogen hat, kann den damaligen Stand mit einem alten Blatt weiter lesen.
+- Sind Passwort, Blatt und alle verbundenen Geräte weg, sind die Daten verloren.
+
 ## Verschiedene Haushalte
 
 Allein, zu zweit, alleinerziehend, mit mehreren Kindern oder als WG: Beim Einrichten wählt man aus, wer hier wohnt. Wohnt nur eine erwachsene Person im Haushalt, fallen Ausgleich, gemeinsame Kasse und Aufteilung weg. Zieht jemand ein, sind sie wieder da. Offene Beträge mit ausgezogenen Personen bleiben sichtbar.
