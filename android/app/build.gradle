@@ -12,12 +12,7 @@ android {
         manifestPlaceholders = [startUrl: "https://lukde.github.io/zuhause/?app=$nr"]
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    // Der Schlüssel liegt nur während des Baus auf der Platte, siehe .github/workflows/android.yml
-    def ks = System.getenv('ZH_KEYSTORE')
-    if (ks) {
-        signingConfigs { fest { storeFile file(ks); storePassword System.getenv('ZH_PW'); keyAlias 'zuhause'; keyPassword System.getenv('ZH_PW'); storeType 'PKCS12' } }
-    }
-    buildTypes { release { minifyEnabled false; if (ks) signingConfig signingConfigs.fest } }
+    buildTypes { release { minifyEnabled false } }
     dependenciesInfo { includeInApk false }
 }
 dependencies {

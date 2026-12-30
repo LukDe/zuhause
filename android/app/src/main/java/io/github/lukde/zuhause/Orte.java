@@ -10,14 +10,23 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import com.google.android.gms.location.Geofence;
 import com.google.android.gms.location.GeofencingClient;
 import com.google.android.gms.location.GeofencingRequest;
 import com.google.android.gms.location.LocationServices;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -37,8 +46,36 @@ final class Orte {
     }
 
     static JSONObject lies(Context c) {
-        try { String s = prefs(c).getString("d", ""); return s.isEmpty() ? null : new JSONObject(s); }
-        catch (JSONException e) { return null; }
+        try {
+            String s = prefs(c).getString("d", "");
+            if (s.isEmpty()) return null;
+            byte[] b = Base64.decode(s, Base64.NO_WRAP);
+            Cipher k = Cipher.getInstance("AES/GCM/NoPadding");
+            k.init(Cipher.DECRYPT_MODE, schluessel(), new GCMParameterSpec(128, b, 0, 12));
+            return new JSONObject(new String(k.doFinal(b, 12, b.length - 12), StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException | IOException | JSONException | IllegalArgumentException e) { return null; }
+    }
+
+    /** Orte und Zugang liegen verschlüsselt. Der Schlüssel steckt im Schlüsselspeicher des Handys und lässt sich nicht auslesen. */
+    static boolean speichere(Context c, JSONObject d) {
+        try {
+            Cipher k = Cipher.getInstance("AES/GCM/NoPadding");
+            k.init(Cipher.ENCRYPT_MODE, schluessel());
+            byte[] iv = k.getIV(), x = k.doFinal(d.toString().getBytes(StandardCharsets.UTF_8)), b = new byte[12 + x.length];
+            if (iv.length != 12) return false;
+            System.arraycopy(iv, 0, b, 0, 12); System.arraycopy(x, 0, b, 12, x.length);
+            return prefs(c).edit().clear().putString("d", Base64.encodeToString(b, Base64.NO_WRAP)).commit();
+        } catch (GeneralSecurityException | IOException e) { return false; }
+    }
+
+    private static synchronized SecretKey schluessel() throws GeneralSecurityException, IOException {
+        KeyStore s = KeyStore.getInstance("AndroidKeyStore"); s.load(null);
+        SecretKey k = (SecretKey) s.getKey("orte", null);
+        if (k != null) return k;
+        KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        g.init(new KeyGenParameterSpec.Builder("orte", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+        return g.generateKey();
     }
 
     /** Prüft streng, was aus dem Browser kommt. null = unbrauchbar. */

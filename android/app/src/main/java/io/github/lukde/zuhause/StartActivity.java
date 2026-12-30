@@ -19,6 +19,9 @@ public class StartActivity extends LauncherActivity {
     /** Links aus Benachrichtigungen behalten ihr Ziel, sagen der Web-App aber, dass sie in der App läuft. */
     @Override protected Uri getLaunchingUrl() {
         Uri u = super.getLaunchingUrl();
+        // Andere Apps sollen hier keine fremde Seite unter unserem Namen öffnen können
+        if (!"https".equals(u.getScheme()) || !"lukde.github.io".equals(u.getAuthority()) || u.getPath() == null || !u.getPath().startsWith("/zuhause/") || u.getPath().contains(".."))
+            u = Uri.parse("https://lukde.github.io/zuhause/");
         if (u.getQueryParameter("app") != null) return u;
         return u.buildUpon().appendQueryParameter("app", String.valueOf(Orte.fassung(this))).build();
     }

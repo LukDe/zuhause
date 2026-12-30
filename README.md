@@ -454,6 +454,7 @@ Kommt eine neue Version, während die App offen ist, erscheint ein Hinweis „Ne
 ## Android-App
 Unter `android/` liegt eine kleine Hülle, die immer die gerade veröffentlichte Web-App im Vollbild zeigt (Trusted Web Activity). Neue Fassungen der Web-App kommen deshalb ohne neue Installation an. Zusätzlich erkennt sie Orte im Hintergrund.
 - **Orte:** Die Web-App übergibt Orte und Zugang auf Knopfdruck an genau diese App, gespeichert wird erst nach Bestätigung dort. Das Handy prüft selbst, ob man ankommt oder losgeht. Übertragen wird nur ein Code nach `push/go/`, nie der Standort.
-- **Bau:** `.github/workflows/android.yml` baut bei Änderungen unter `android/`. Mit dem Geheimnis `ANDROID_PW` (mindestens 20 Zeichen, zufällig) wird unterschrieben und als Release `Zuhause.apk` bereitgelegt. Der Schlüssel liegt nur verschlüsselt im Repo. Ohne das Kennwort gibt es keine Updates mehr für schon installierte Apps, also gut aufbewahren.
+- **Bau und Unterschrift:** `.github/workflows/android.yml` prüft hier nur, ob die App baut, ohne Schlüssel und ohne Schreibrechte. Unterschrieben wird in einem privaten Repo. Der Schlüssel war nie öffentlich, sein Fingerabdruck steht in `android/fingerabdruck.txt`.
+- **Auf dem Handy:** Orte und Zugang liegen verschlüsselt, der Schlüssel dafür im Schlüsselspeicher des Handys.
 - **Neue Hülle:** `android/version.txt` hochzählen und danach `APKV` in `app.js`.
 - **Vollbild:** `/.well-known/assetlinks.json` auf derselben Domain muss den Fingerabdruck aus `android/fingerabdruck.txt` nennen.

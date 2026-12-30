@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -26,6 +27,8 @@ public class OrtActivity extends Activity {
         super.onCreate(b);
         // Der Bildschirm soll nicht von anderen Apps überdeckt und so abgetippt werden können
         if (Build.VERSION.SDK_INT >= 31) getWindow().setHideOverlayWindows(true);
+        // Keine Screenshots und keine Vorschau im App-Umschalter
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView s = new ScrollView(this);
         box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
         int p = dp(22); box.setPadding(p, dp(34), p, p); s.addView(box); setContentView(s);
@@ -56,7 +59,7 @@ public class OrtActivity extends Activity {
             text("Dein Standort bleibt auf dem Handy. Übertragen wird nur ein Code an euer eigenes Repo: " + d.optString("r"), 14, false);
             JSONObject alt = Orte.lies(this);
             if (alt != null && !alt.optString("r").equals(d.optString("r"))) text("Achtung: Bisher gingen die Meldungen an " + alt.optString("r") + ". Mach nur weiter, wenn du das gerade selbst umgestellt hast.", 15, true);
-            knopf("Orte übernehmen", () -> { Orte.prefs(this).edit().clear().putString("d", d.toString()).apply(); neu = null; stand = ""; weiter(); });
+            knopf("Orte übernehmen", () -> { if (!Orte.speichere(this, d)) { stand = "Speichern hat nicht geklappt. Bitte nochmal versuchen."; zeige(); return; } neu = null; stand = ""; weiter(); });
             knopf("Abbrechen", this::zurueck); return;
         }
         liste(d);
