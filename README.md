@@ -193,7 +193,8 @@ In Checklisten und auf der Einkaufsliste lassen sich mit **@** Menschen, Tiere, 
 Liste öffnen → **⏰ Uhrzeit oder Ort**.
 - **Uhrzeit:** Der stündliche Job schickt den Push in der Stunde davor. Auf die Minute meldet sich das Handy selbst, am iPhone über Scriptable, sonst über einen Kalendereintrag.
 - **Ort:** Eine Web-App bekommt im Hintergrund keinen Standort. Auf dem iPhone löst deshalb eine Kurzbefehle-Automation (Ankunft, Verlassen, CarPlay oder Bluetooth) das Scriptable-Skript aus. Es legt nur einen Code in `push/go/` ab, der Job verschickt dann die verschlüsselten Meldungen aus `push/ort/`. Der Standort wird nirgends gespeichert oder übertragen.
-- **Offene App:** Auf Wunsch sieht die App beim Öffnen nach, ob du an einem eurer Orte bist. Das bleibt auf dem Gerät.
+- **Offene App:** Auf Wunsch sieht die App nach, ob du an einem eurer Orte bist, solange sie sichtbar auf dem Bildschirm ist (alle paar Minuten). Das bleibt auf dem Gerät. Auf Android ist das der einzige Weg am Ort; Pushs, die ein iPhone im Haushalt auslöst, kommen dort trotzdem an.
+- **Ort wählen:** Stadt oder Stadtteil suchen, dann die Karte schieben, bis das Kreuz auf dem Ort liegt. Die Suche (Open-Meteo) sieht nur das Suchwort, der Kartenanbieter nur den Ausschnitt, und die Karte lädt erst nach Zustimmung.
 
 ## Hilfe in der App
 
