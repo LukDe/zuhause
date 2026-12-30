@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
+    <queries>
+        <package android:name="com.android.chrome"/>
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
+    </queries>
+    <application android:label="Zuhause" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
+        android:dataExtractionRules="@xml/nichts_sichern" android:usesCleartextTraffic="false" android:theme="@style/Zuhause">
+        <meta-data android:name="asset_statements" android:resource="@string/asset_statements"/>
+        <!-- Zeigt immer die gerade veröffentlichte Fassung der Web-App -->
+        <activity android:name=".StartActivity" android:exported="true" android:theme="@style/Start">
+            <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="${startUrl}"/>
+            <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR" android:resource="@color/gruen"/>
+            <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR" android:resource="@color/gruen"/>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="lukde.github.io" android:pathPrefix="/zuhause/"/>
+            </intent-filter>
+        </activity>
+        <!-- Nimmt die Orte aus der Web-App entgegen. Gespeichert wird erst nach einem Tipp hier in der App -->
+        <activity android:name=".OrtActivity" android:exported="true" android:label="Orte" android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="zuhause"/>
+            </intent-filter>
+        </activity>
+        <!-- Benachrichtigungen der Web-App laufen unter dem Namen „Zuhause“ -->
+        <service android:name="com.google.androidbrowserhelper.trusted.DelegationService" android:enabled="true" android:exported="true">
+            <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_meldung"/>
+            <intent-filter>
+                <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </service>
+        <receiver android:name=".OrtReceiver" android:exported="false"/>
+        <receiver android:name=".NeustartReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+        <service android:name=".OrtJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+    </application>
+</manifest>

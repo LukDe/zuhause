@@ -450,3 +450,10 @@ Jede Änderung wird automatisch geprüft (Actions → Tests), mit erfundenen Dat
 Von Hand: `cd tests && npm install && npx playwright install chromium && npm test`. Änderungen am besten als Pull Request, dann sind die Tests grün, bevor etwas auf die Handys kommt.
 
 Kommt eine neue Version, während die App offen ist, erscheint ein Hinweis „Neu laden“. Von selbst lädt sie nicht neu.
+
+## Android-App
+Unter `android/` liegt eine kleine Hülle, die immer die gerade veröffentlichte Web-App im Vollbild zeigt (Trusted Web Activity). Neue Fassungen der Web-App kommen deshalb ohne neue Installation an. Zusätzlich erkennt sie Orte im Hintergrund.
+- **Orte:** Die Web-App übergibt Orte und Zugang auf Knopfdruck an genau diese App, gespeichert wird erst nach Bestätigung dort. Das Handy prüft selbst, ob man ankommt oder losgeht. Übertragen wird nur ein Code nach `push/go/`, nie der Standort.
+- **Bau:** `.github/workflows/android.yml` baut bei Änderungen unter `android/`. Mit dem Geheimnis `ANDROID_PW` (mindestens 20 Zeichen, zufällig) wird unterschrieben und als Release `Zuhause.apk` bereitgelegt. Der Schlüssel liegt nur verschlüsselt im Repo. Ohne das Kennwort gibt es keine Updates mehr für schon installierte Apps, also gut aufbewahren.
+- **Neue Hülle:** `android/version.txt` hochzählen und danach `APKV` in `app.js`.
+- **Vollbild:** `/.well-known/assetlinks.json` auf derselben Domain muss den Fingerabdruck aus `android/fingerabdruck.txt` nennen.

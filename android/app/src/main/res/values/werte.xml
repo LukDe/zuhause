@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gruen">#1b4a33</color>
+    <color name="creme">#f0e6d8</color>
+    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://lukde.github.io\"}}]</string>
+    <style name="Zuhause" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/gruen</item>
+        <item name="android:colorAccent">@color/gruen</item>
+        <item name="android:statusBarColor">@color/gruen</item>
+        <item name="android:windowBackground">@color/creme</item>
+    </style>
+    <style name="Start" parent="Zuhause"><item name="android:windowBackground">@color/gruen</item></style>
+</resources>

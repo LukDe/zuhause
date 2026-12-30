@@ -1,0 +1,57 @@
+# Baut die Android-App und legt sie zum Herunterladen bereit. Der Inhalt kommt immer live von der Web-App,
+# neu gebaut werden muss deshalb nur, wenn sich hier unter android/ etwas ändert.
+name: Android
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: android
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ZH_PW: ${{ secrets.ANDROID_PW }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Bauen ohne Schlüssel (prüft nur den Code)
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          curl -fsSLo /tmp/g.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          echo "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab  /tmp/g.zip" | sha256sum -c
+          unzip -q /tmp/g.zip -d /tmp
+          env -u ZH_PW -u GH_TOKEN /tmp/gradle-8.9/bin/gradle -p android --no-daemon lintVitalRelease assembleRelease
+      - name: Schlüssel holen oder beim ersten Mal anlegen
+        run: |
+          if [ -z "$ZH_PW" ]; then echo "::notice::Noch kein Geheimnis ANDROID_PW. Der Code baut, veröffentlicht wird nichts."; exit 0; fi
+          if [ ${#ZH_PW} -lt 20 ]; then echo "::error::ANDROID_PW braucht mindestens 20 Zeichen."; exit 1; fi
+          KS="$RUNNER_TEMP/zuhause.p12"
+          if [ -f android/schluessel.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 1000000 -md sha512 -in android/schluessel.enc -out "$KS" -pass env:ZH_PW
+          else
+            keytool -genkeypair -storetype PKCS12 -keystore "$KS" -alias zuhause -keyalg RSA -keysize 4096 -validity 20000 -dname "CN=Zuhause" -storepass:env ZH_PW
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 1000000 -md sha512 -in "$KS" -out android/schluessel.enc -pass env:ZH_PW
+            keytool -list -v -keystore "$KS" -storepass:env ZH_PW | sed -n 's/.*SHA256: //p' | head -1 > android/fingerabdruck.txt
+            git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+            git add android/schluessel.enc android/fingerabdruck.txt; git commit -qm "Android: Schlüssel angelegt (verschlüsselt)"; git push -q origin HEAD:main
+          fi
+          echo "ZH_KEYSTORE=$KS" >> "$GITHUB_ENV"
+      - name: Unterschreiben und bereitlegen
+        if: env.ZH_KEYSTORE != ''
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          V=$(cat android/version.txt)
+          /tmp/gradle-8.9/bin/gradle -p android --no-daemon assembleRelease
+          cp android/app/build/outputs/apk/release/app-release.apk Zuhause.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/3[4-6].* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs Zuhause.apk | grep SHA-256 | head -1
+          sha256sum Zuhause.apk
+          if gh release view "android-v$V" >/dev/null 2>&1; then echo "Fassung $V gibt es schon. Für eine neue android/version.txt hochzählen."; exit 0; fi
+          gh release create "android-v$V" Zuhause.apk --latest --title "Zuhause für Android, Fassung $V" --notes "Herunterladen, öffnen, installieren. Der Inhalt der App ist immer die aktuelle Fassung der Web-App."
+      - name: Aufräumen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/zuhause.p12"

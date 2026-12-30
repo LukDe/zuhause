@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+def nr = file('../version.txt').text.trim().toInteger()
+android {
+    namespace 'io.github.lukde.zuhause'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.lukde.zuhause'
+        minSdk 26
+        targetSdk 34
+        versionCode nr
+        versionName "$nr"
+        manifestPlaceholders = [startUrl: "https://lukde.github.io/zuhause/?app=$nr"]
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // Der Schlüssel liegt nur während des Baus auf der Platte, siehe .github/workflows/android.yml
+    def ks = System.getenv('ZH_KEYSTORE')
+    if (ks) {
+        signingConfigs { fest { storeFile file(ks); storePassword System.getenv('ZH_PW'); keyAlias 'zuhause'; keyPassword System.getenv('ZH_PW'); storeType 'PKCS12' } }
+    }
+    buildTypes { release { minifyEnabled false; if (ks) signingConfig signingConfigs.fest } }
+    dependenciesInfo { includeInApk false }
+}
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
+}

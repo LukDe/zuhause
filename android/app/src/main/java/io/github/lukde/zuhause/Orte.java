@@ -1,0 +1,114 @@
+package io.github.lukde.zuhause;
+
+import android.Manifest;
+import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.util.Base64;
+import com.google.android.gms.location.Geofence;
+import com.google.android.gms.location.GeofencingClient;
+import com.google.android.gms.location.GeofencingRequest;
+import com.google.android.gms.location.LocationServices;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Die Orte liegen nur in dieser App auf diesem Handy. Das Handy selbst prüft, ob man ankommt oder losgeht. */
+final class Orte {
+    static final float UMKREIS = 150f;
+    private Orte() {}
+
+    interface Fertig { void da(boolean ok); }
+
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("orte", Context.MODE_PRIVATE); }
+
+    @SuppressWarnings("deprecation") static int fassung(Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode; }
+        catch (PackageManager.NameNotFoundException e) { return 1; }
+    }
+
+    static JSONObject lies(Context c) {
+        try { String s = prefs(c).getString("d", ""); return s.isEmpty() ? null : new JSONObject(s); }
+        catch (JSONException e) { return null; }
+    }
+
+    /** Prüft streng, was aus dem Browser kommt. null = unbrauchbar. */
+    static JSONObject pruefe(String b64) {
+        try {
+            if (b64 == null || b64.length() > 60000) return null;
+            JSONObject d = new JSONObject(new String(Base64.decode(b64, Base64.URL_SAFE | Base64.NO_WRAP), StandardCharsets.UTF_8));
+            if (!d.getString("r").matches("[A-Za-z0-9._-]{1,60}/[A-Za-z0-9._-]{1,100}") || d.getString("r").contains("..")) return null;
+            if (!d.getString("b").matches("[A-Za-z0-9._/-]{1,60}")) return null;
+            if (!d.getString("t").matches("[A-Za-z0-9_]{10,255}")) return null;
+            JSONArray l = d.getJSONArray("o");
+            if (l.length() > 45) return null;
+            for (int i = 0; i < l.length(); i++) {
+                JSONObject o = l.getJSONObject(i);
+                double la = o.getDouble("la"), lo = o.getDouble("lo");
+                if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180)) return null;
+                if (!o.getString("an").matches("[a-z0-9]{4,16}") || !o.getString("weg").matches("[a-z0-9]{4,16}")) return null;
+                o.getString("n");
+            }
+            return d;
+        } catch (JSONException | IllegalArgumentException e) { return null; }
+    }
+
+    static boolean darfVorne(Context c) { return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED; }
+
+    static boolean darfImmer(Context c) {
+        return darfVorne(c) && (Build.VERSION.SDK_INT < 29 || c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED);
+    }
+
+    private static PendingIntent ziel(Context c) {
+        int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+        return PendingIntent.getBroadcast(c, 1, new Intent(c, OrtReceiver.class), f);
+    }
+
+    /** Meldet alle Orte neu beim Handy an. Nach einem Neustart und einmal am Tag nötig, sonst vergisst Android sie. */
+    static void anmelden(Context ctx, Fertig f) {
+        Context c = ctx.getApplicationContext();
+        JSONObject d = lies(c);
+        GeofencingClient g = LocationServices.getGeofencingClient(c);
+        PendingIntent z = ziel(c);
+        List<Geofence> l = new ArrayList<>();
+        JSONArray o = d == null ? null : d.optJSONArray("o");
+        for (int i = 0; o != null && i < o.length(); i++) {
+            JSONObject x = o.optJSONObject(i);
+            l.add(zaun(x, x.optString("an"), Geofence.GEOFENCE_TRANSITION_ENTER));
+            l.add(zaun(x, x.optString("weg"), Geofence.GEOFENCE_TRANSITION_EXIT));
+        }
+        if (l.isEmpty() || !darfImmer(c)) { g.removeGeofences(z).addOnCompleteListener(t -> f.da(false)); return; }
+        GeofencingRequest r = new GeofencingRequest.Builder().setInitialTrigger(0).addGeofences(l).build();
+        g.removeGeofences(z).addOnCompleteListener(t -> {
+            try { g.addGeofences(r, z).addOnCompleteListener(u -> f.da(u.isSuccessful())); }
+            catch (SecurityException e) { f.da(false); }
+        });
+        taeglich(c);
+    }
+
+    private static Geofence zaun(JSONObject x, String code, int art) {
+        return new Geofence.Builder().setRequestId(code).setCircularRegion(x.optDouble("la"), x.optDouble("lo"), UMKREIS)
+            .setExpirationDuration(Geofence.NEVER_EXPIRE).setTransitionTypes(art).setNotificationResponsiveness(30000).build();
+    }
+
+    private static void taeglich(Context c) {
+        JobScheduler s = c.getSystemService(JobScheduler.class);
+        if (s.getPendingJob(OrtJob.TAEGLICH) == null)
+            s.schedule(new JobInfo.Builder(OrtJob.TAEGLICH, new ComponentName(c, OrtJob.class)).setPeriodic(86400000L).setPersisted(true).build());
+    }
+
+    static void loeschen(Context c, Fertig f) {
+        prefs(c).edit().clear().apply();
+        c.getSystemService(JobScheduler.class).cancelAll();
+        anmelden(c, f);
+    }
+}
