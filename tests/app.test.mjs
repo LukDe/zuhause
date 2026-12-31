@@ -73,6 +73,16 @@ test('Alle Hauptseiten öffnen ohne Fehler', { timeout: 60000 }, async () => {
   const views = [...new Set([...fs.readFileSync(ROOT + '/app.js', 'utf8').matchAll(/(?:^|[;\n])V\.(\w+)=/g)].map(m => m[1]))]; assert.ok(views.length > 15, 'gefunden: ' + views.length);
   for (const v of views) { const n = errors.length; await A.evaluate(v => { location.hash = v; }, v); await A.waitForTimeout(60); assert.ok((await A.textContent('#main')).trim().length > 5, v + ' ist leer'); assert.deepEqual(errors.slice(n), [], v); }
 });
+test('Notizprogramm: Knopf zum Dashboard nur nach dem Einschalten und nur auf diesem Gerät', { timeout: 60000 }, async () => {
+  const LINK = 'a[href^="obsidian://mein-dashboard"]', go = async (p, v) => { await p.evaluate(v => { location.hash = v; }, v); await p.waitForTimeout(100); };
+  const setup = async (vault, on) => { await A.evaluate(() => { const b = document.createElement('button'); b.dataset.wzset = ''; document.body.append(b); b.click(); b.remove(); }); await A.fill('#f_v', vault); await A.setChecked('#f_db', on); await A.click('[data-ffok]'); await A.waitForFunction(() => __t.view() === 'wissen' && !document.querySelector('#f_v')); };
+  await setup('Test & Vault', false); assert.equal(await A.locator(LINK).count(), 0);
+  await setup('Test & Vault', true);
+  for (const v of ['wissen', 'mehr']) { await go(A, v); assert.equal(await A.locator('#main ' + LINK).count(), 1, v); assert.equal(await A.locator('#main ' + LINK).getAttribute('href'), 'obsidian://mein-dashboard?vault=Test%20%26%20Vault'); assert.equal(await A.locator('#main ' + LINK).getAttribute('target'), null); }
+  await go(B, 'mehr'); assert.equal(await B.locator(LINK).count(), 0);
+  if (process.env.SHOT) for (const v of ['mehr', 'wissen']) { await go(A, v); await A.screenshot({ path: process.env.SHOT + v + '.png' }); }
+  await A.evaluate(() => localStorage.removeItem('wz')); await go(A, 'start');
+});
 test('Fotos: Aufnahmeort fällt weg, Unlesbares wird nicht hochgeladen', { timeout: 30000 }, async () => {
   await sync(A);
   const r = await T(A, async () => {
