@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
     <queries>
-        <package android:name="com.android.chrome"/>
+        <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>
         <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
     </queries>
     <application android:label="Zuhause" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
@@ -24,6 +24,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/kurzwahl"/>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -37,9 +38,20 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="zuhause"/>
+                <data android:scheme="zuhause" android:host="orte"/>
+                <data android:scheme="zuhause" android:host="test"/>
             </intent-filter>
         </activity>
+        <activity android:name=".BrowserActivity" android:exported="true" android:label="Browser wählen">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="zuhause" android:host="browser"/>
+            </intent-filter>
+        </activity>
+        <!-- Fragt nach der Erlaubnis für Benachrichtigungen, wenn die Web-App sie braucht (ab Android 13) -->
+        <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity"/>
         <!-- Benachrichtigungen der Web-App laufen unter dem Namen „Zuhause“ -->
         <service android:name="com.google.androidbrowserhelper.trusted.DelegationService" android:enabled="true" android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_meldung"/>

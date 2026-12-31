@@ -456,5 +456,6 @@ Unter `android/` liegt eine kleine Hülle, die immer die gerade veröffentlichte
 - **Orte:** Die Web-App übergibt Orte und Zugang auf Knopfdruck an genau diese App, gespeichert wird erst nach Bestätigung dort. Das Handy prüft selbst, ob man ankommt oder losgeht. Übertragen wird nur ein Code nach `push/go/`, nie der Standort.
 - **Bau und Unterschrift:** `.github/workflows/android.yml` prüft hier nur, ob die App baut, ohne Schlüssel und ohne Schreibrechte. Unterschrieben wird in einem privaten Repo. Der Schlüssel war nie öffentlich, sein Fingerabdruck steht in `android/fingerabdruck.txt`.
 - **Auf dem Handy:** Orte und Zugang liegen verschlüsselt, der Schlüssel dafür im Schlüsselspeicher des Handys.
+- **Browser:** Beim ersten Start wählt man, welcher Browser Zuhause anzeigt, später über langes Drücken auf das Symbol. Vollbild gibt es, wenn der Browser Trusted Web Activities kann (z. B. Chrome, Samsung Internet, Brave, Edge). Firefox zeigt eine Adresszeile. Die Tests laufen in Chromium und Firefox.
 - **Neue Hülle:** `android/version.txt` hochzählen und danach `APKV` in `app.js`.
 - **Vollbild:** `/.well-known/assetlinks.json` auf derselben Domain muss den Fingerabdruck aus `android/fingerabdruck.txt` nennen.

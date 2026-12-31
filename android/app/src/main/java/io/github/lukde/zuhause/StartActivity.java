@@ -1,20 +1,36 @@
 package io.github.lukde.zuhause;
 
-import android.content.pm.PackageManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.net.Uri;
+import android.os.Bundle;
 import com.google.androidbrowserhelper.trusted.LauncherActivity;
 import com.google.androidbrowserhelper.trusted.TwaLauncher;
 
-/** Öffnet die Web-App im Vollbild. Chrome zuerst, damit ein schon verbundenes Zuhause gleich wieder da ist. */
+/** Öffnet die Web-App in dem Browser, den man gewählt hat. Im Vollbild, wenn er das kann. */
 public class StartActivity extends LauncherActivity {
-    private static final String CHROME = "com.android.chrome";
+    private Browser wahl;
 
-    @Override protected TwaLauncher createTwaLauncher() {
-        try {
-            if (getPackageManager().getApplicationInfo(CHROME, 0).enabled) return new TwaLauncher(this, CHROME);
-        } catch (PackageManager.NameNotFoundException e) { /* dann der Standard-Browser */ }
-        return super.createTwaLauncher();
+    @Override protected boolean shouldLaunchImmediately() {
+        wahl = Browser.gewaehlt(this);
+        return wahl != null && wahl.vollbild;
     }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (isFinishing()) return;
+        if (wahl == null) { startActivity(new Intent(this, BrowserActivity.class)); finish(); return; }
+        if (wahl.vollbild) return;
+        // Zum Beispiel Firefox: als Tab in den Farben der App, mit Adresszeile
+        Bundle x = new Bundle();
+        x.putBinder("android.support.customtabs.extra.SESSION", null);
+        x.putInt("android.support.customtabs.extra.TOOLBAR_COLOR", getColor(R.color.gruen));
+        try { startActivity(new Intent(Intent.ACTION_VIEW, getLaunchingUrl()).setPackage(wahl.paket).putExtras(x)); }
+        catch (ActivityNotFoundException e) { startActivity(new Intent(this, BrowserActivity.class)); }
+        finish();
+    }
+
+    @Override protected TwaLauncher createTwaLauncher() { return new TwaLauncher(this, wahl.paket); }
 
     /** Links aus Benachrichtigungen behalten ihr Ziel, sagen der Web-App aber, dass sie in der App läuft. */
     @Override protected Uri getLaunchingUrl() {

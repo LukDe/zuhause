@@ -2,12 +2,12 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { chromium } from 'playwright';
+import * as pw from 'playwright';
 import { GitHub, serve, TOKEN, REPO } from './github.mjs';
 const ROOT = new URL('../', import.meta.url).pathname.replace(/\/$/, ''), PW = 'ein-langes-testpasswort';
 const HOOK = ';window.__t={S,put,del,save,sync,pend:pendingCount,data:()=>DATA,view:()=>view,err:()=>syncErr,priv:()=>!!PKEY,upload,raw:async id=>[...await dec(await blob(FILES["f/"+id+".bin"]),"files/"+id)]};\n}';
 let srv, br, gh; const errors = [];
-before(async () => { srv = await serve(ROOT); br = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); gh = new GitHub(); });
+before(async () => { srv = await serve(ROOT); br = await pw[process.env.BROWSER || 'chromium'].launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); gh = new GitHub(); });
 after(async () => { await br?.close(); srv?.close(); });
 
 async function phone(o = {}) {

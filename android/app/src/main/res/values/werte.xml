@@ -3,6 +3,7 @@
     <color name="gruen">#1b4a33</color>
     <color name="creme">#f0e6d8</color>
     <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://lukde.github.io\"}}]</string>
+    <string name="browser_waehlen">Browser wählen</string>
     <style name="Zuhause" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">@color/gruen</item>
         <item name="android:colorAccent">@color/gruen</item>

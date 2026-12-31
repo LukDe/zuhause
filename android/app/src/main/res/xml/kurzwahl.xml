@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="browser" android:enabled="true" android:icon="@drawable/ic_kurzwahl" android:shortcutShortLabel="@string/browser_waehlen">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.lukde.zuhause" android:targetClass="io.github.lukde.zuhause.BrowserActivity"/>
+    </shortcut>
+</shortcuts>
