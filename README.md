@@ -208,6 +208,8 @@ Wer Obsidian nutzt, kann Eigenes dorthin übergeben: Entscheidungen, Vorhaben, C
 
 Wer in Obsidian die Erweiterung „Mein Dashboard“ nutzt, kann in den Einstellungen dazu einen Knopf „Dashboard öffnen“ einschalten. Er ist nur ein Link auf dasselbe Gerät, Inhalte kommen von dort nicht zurück.
 
+**Automatisch übertragen** (Computer, Chrome oder Edge): Auf Wunsch schreibt die App Eigenes aus dem eigenen Haushalt als Notizen in einen selbst gewählten Ordner, solange sie dort offen und entsperrt ist. Ohne Netz, ohne gespeichertes Passwort. Einträge mit Namen, Kontonummern oder Warnwörtern warten auf ein Ja. Geld, Verträge und Gesundheit nur, wenn man es einschaltet. Die App löscht dort nichts, überschreibt nichts, was in Obsidian geändert wurde, und legt Weggeräumtes nicht neu an. Im Dateikopf steht `upload: nein`. Die Notizen sind dort nicht verschlüsselt.
+
 ## Kontoauszüge
 
 - Umsätze werden einzeln mit dem verglichen, was schon da ist: erst dieselbe Zeile, dann gleicher Betrag bis drei Tage daneben. Ein Eintrag kann nur einen Umsatz erklären, zwei gleiche Käufe am selben Tag bleiben also zwei.

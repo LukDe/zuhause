@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import * as pw from 'playwright';
 import { GitHub, serve, TOKEN, REPO } from './github.mjs';
 const ROOT = new URL('../', import.meta.url).pathname.replace(/\/$/, ''), PW = 'ein-langes-testpasswort';
-const HOOK = ';window.__t={S,put,del,save,sync,pend:pendingCount,data:()=>DATA,view:()=>view,err:()=>syncErr,priv:()=>!!PKEY,upload,raw:async id=>[...await dec(await blob(FILES["f/"+id+".bin"]),"files/"+id)]};\n}';
+const HOOK = ';window.__t={S,wa:waRun,put,del,save,sync,pend:pendingCount,data:()=>DATA,view:()=>view,err:()=>syncErr,priv:()=>!!PKEY,upload,raw:async id=>[...await dec(await blob(FILES["f/"+id+".bin"]),"files/"+id)]};\n}';
 let srv, br, gh; const errors = [];
 before(async () => { srv = await serve(ROOT); br = await pw[process.env.BROWSER || 'chromium'].launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}); gh = new GitHub(); });
 after(async () => { await br?.close(); srv?.close(); });
@@ -82,6 +82,32 @@ test('Notizprogramm: Knopf zum Dashboard nur nach dem Einschalten und nur auf di
   await go(B, 'mehr'); assert.equal(await B.locator(LINK).count(), 0);
   if (process.env.SHOT) for (const v of ['mehr', 'wissen']) { await go(A, v); await A.screenshot({ path: process.env.SHOT + v + '.png' }); }
   await A.evaluate(() => localStorage.removeItem('wz')); await go(A, 'start');
+});
+test('Notizprogramm: Eigenes automatisch in einen Ordner, Fremdes, Namen und Geld nicht', { timeout: 60000 }, async () => {
+  await A.evaluate(() => localStorage.setItem('wz', JSON.stringify({ v: 'Test', w: 'Geheimwort' })));
+  if ((process.env.BROWSER || 'chromium') !== 'chromium') { await A.evaluate(() => { location.hash = 'wissen'; }); await A.waitForSelector('text=Geht nur am Computer'); await A.evaluate(() => localStorage.removeItem('wz')); return; }
+  await T(A, async () => {
+    const [ich, zwei] = __t.S.hh.members.map(m => m.id), G = (id, title, note, by) => __t.put('goals', id, { title, note, by, ts: 1 });
+    await G('w1', 'Garten anlegen', 'Beet im Hof', ich); await G('w2', 'Fremdes Vorhaben', 'nicht meins', zwei); await G('w3', 'Reise planen', 'mit Person Zwei', ich); await G('w4', 'Etwas mit Geheimwort', 'x', ich);
+    await __t.put('goals', 'w5', { title: 'Herkunft unklar', note: 'ohne Angabe', ts: 1 });
+    await __t.put('todos', 'ws1', { goal: 'w1', title: 'Erde holen', by: ich }); await __t.put('todos', 'ws2', { goal: 'w1', title: 'Schritt von anderen', by: zwei });
+    await __t.put('contracts', 'wc', { title: 'Stromvertrag', payer: ich, cost: 50, interval: 'm' });
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('ziel', { create: true });
+  });
+  const read = () => T(A, async () => { const o = {}, d = await showDirectoryPicker(); for await (const [n, h] of d.entries()) o[n] = await (await h.getFile()).text(); return o; });
+  const write = (n, t) => T(A, async ([n, t]) => { const w = await (await (await showDirectoryPicker()).getFileHandle(n)).createWritable(); await w.write(t); await w.close(); }, [n, t]);
+  const note = t => T(A, async t => { await __t.put('goals', 'w1', { ...__t.S.goals.find(g => g.id === 'w1'), note: t }); await __t.wa(); }, t);
+  await A.evaluate(() => { location.hash = 'wissen'; }); await A.click('[data-wzaset]'); await A.click('[data-wzapick]'); await A.waitForSelector('[data-wzaoff]');
+  await A.waitForFunction(() => JSON.parse(localStorage.getItem('wza') || '{}').at);
+  let F = await read(); const n = Object.keys(F).find(x => x.startsWith('Garten-anlegen_')); assert.ok(n);
+  const all = JSON.stringify(F); assert.ok(!/Fremdes|unklar|Reise|Geheimwort|Stromvertrag|von anderen/.test(all), all); assert.match(F[n], /\nupload: nein\n/); assert.match(F[n], /Erde holen/);
+  await note('Beet im Vorgarten'); assert.match((await read())[n], /Vorgarten/); // Änderung in der App kommt an
+  const eigen = (await read())[n] + '\nMein Zusatz'; await write(n, eigen); await note('Noch einmal anders'); assert.equal((await read())[n], eigen); // in Obsidian Geändertes bleibt
+  await T(A, async n => (await showDirectoryPicker()).removeEntry(n), n); await T(A, () => __t.wa()); assert.ok(!(n in await read())); // Weggeräumtes bleibt weg
+  await A.check('[data-wzag]'); await A.waitForFunction(async () => { for await (const [n] of (await showDirectoryPicker()).entries()) if (n.startsWith('Meine-Verträge_')) return true; });
+  if (process.env.SHOT) await A.screenshot({ path: process.env.SHOT + 'auto.png' });
+  await A.click('[data-wzaoff]'); const vor = await read(); await T(A, () => __t.wa()); assert.deepEqual(await read(), vor);
+  await A.evaluate(() => { localStorage.removeItem('wz'); location.hash = 'start'; });
 });
 test('Fotos: Aufnahmeort fällt weg, Unlesbares wird nicht hochgeladen', { timeout: 30000 }, async () => {
   await sync(A);
