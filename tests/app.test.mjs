@@ -101,7 +101,10 @@ test('Hinweis auf neue Version, ohne von selbst neu zu laden', { timeout: 30000 
   v = 'zuhause-v2'; await c.clock.fastForward('11:00'); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForFunction(() => /neue Version/.test(document.querySelector('.toast')?.textContent || '')); await c.close();
 });
 test('Startet offline aus dem Speicher des Handys', { timeout: 60000 }, async () => {
-  const p = await phone({ sw: true }); await p.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; });
-  await p.waitForFunction(() => navigator.serviceWorker.controller); await p.context().setOffline(true); await p.reload(); await p.waitForSelector('[data-ob="new"]'); await p.context().close();
+  // Eigener Server, der danach wirklich weg ist. Der Offline-Schalter des Testwerkzeugs sperrt in Firefox auch den Speicher
+  const alt = srv, eigen = srv = await serve(ROOT); let p; try { p = await phone({ sw: true }); } finally { srv = alt; }
+  await p.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; });
+  await p.waitForFunction(() => navigator.serviceWorker.controller); eigen.close(); await assert.rejects(fetch(eigen.url));
+  await p.reload(); await p.waitForSelector('[data-ob="new"]'); await p.context().close();
 });
 test('Keine Skriptfehler und keine Verstöße gegen die Sicherheitsregel', () => assert.deepEqual(errors, []));
