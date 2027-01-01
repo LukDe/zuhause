@@ -15,6 +15,10 @@ test('Die Sicherheitsregel erlaubt keine fremden oder eingebetteten Skripte', ()
   const c = rd('index.html').match(/script-src ([^;"]+)/)[1]; assert.equal(c.trim(), "'self' 'wasm-unsafe-eval'");
   assert.ok(!/<script(?![^>]* src=)/.test(rd('index.html')) && !/\son(click|load|error|change)=/.test(rd('index.html')));
 });
+test('Kein Funktionsname doppelt: Die spätere Funktion würde die frühere still ersetzen', () => {
+  const n = ['kern.js', 'firma.js', 'steuer.js', 'app.js'].flatMap(f => [...rd(f).matchAll(/^(?:async )?function\*? ?([\w$]+)/gm)].map(m => m[1]));
+  assert.ok(n.length > 100); assert.deepEqual(n.filter((x, i) => n.indexOf(x) !== i), []);
+});
 test('Keine Zugänge, IBANs oder Schlüssel im Code', () => {
   for (const f of execSync('git ls-files', { cwd: R, encoding: 'utf8' }).split('\n').filter(f => /\.(m?js|html|md|yml|webmanifest)$/.test(f) && !f.startsWith('vendor/'))) {
     const s = rd(f); assert.ok(!/github_pat_\w{30,}|ghp_\w{30,}|sk-ant-\w{10,}|BEGIN (RSA |EC )?PRIVATE KEY/.test(s), f); assert.ok(!/\bDE\d{2} ?(\d{4} ?){4}\d{2}\b/.test(s), f + ': IBAN');

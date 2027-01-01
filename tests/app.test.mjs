@@ -97,7 +97,8 @@ test('Notizprogramm: Eigenes automatisch in einen Ordner, Fremdes, Namen und Gel
   const read = () => T(A, async () => { const o = {}, d = await showDirectoryPicker(); for await (const [n, h] of d.entries()) o[n] = await (await h.getFile()).text(); return o; });
   const write = (n, t) => T(A, async ([n, t]) => { const w = await (await (await showDirectoryPicker()).getFileHandle(n)).createWritable(); await w.write(t); await w.close(); }, [n, t]);
   const note = t => T(A, async t => { await __t.put('goals', 'w1', { ...__t.S.goals.find(g => g.id === 'w1'), note: t }); await __t.wa(); }, t);
-  await A.evaluate(() => { location.hash = 'wissen'; }); await A.click('[data-wzaset]'); await A.click('[data-wzapick]'); await A.waitForSelector('[data-wzaoff]');
+  for (const v of ['start', 'wissen']) { await A.evaluate(v => { location.hash = v; }, v); await A.waitForTimeout(100); assert.equal(await A.locator('#main [data-wzaset]').count(), v === 'wissen' ? 1 : 0, v); } // nur dort, nicht auf der Startseite
+  await A.click('[data-wzaset]'); await A.click('[data-wzapick]'); await A.waitForSelector('[data-wzaoff]');
   await A.waitForFunction(() => JSON.parse(localStorage.getItem('wza') || '{}').at);
   let F = await read(); const n = Object.keys(F).find(x => x.startsWith('Garten-anlegen_')); assert.ok(n);
   const all = JSON.stringify(F); assert.ok(!/Fremdes|unklar|Reise|Geheimwort|Stromvertrag|von anderen/.test(all), all); assert.match(F[n], /\nupload: nein\n/); assert.match(F[n], /Erde holen/);
