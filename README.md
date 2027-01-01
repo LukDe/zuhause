@@ -210,6 +210,10 @@ Wer in Obsidian die Erweiterung „Mein Dashboard“ nutzt, kann in den Einstell
 
 **Automatisch übertragen** (Computer, Chrome oder Edge): Auf Wunsch schreibt die App Eigenes aus dem eigenen Haushalt als Notizen in einen selbst gewählten Ordner, solange sie dort offen und entsperrt ist. Ohne Netz, ohne gespeichertes Passwort. Einträge mit Namen, Kontonummern oder Warnwörtern warten auf ein Ja. Geld, Verträge, Gesundheit und Einträge aus dem privaten Bereich nur, wenn man sie einschaltet. Die App löscht dort nichts, überschreibt nichts, was in Obsidian geändert wurde, und legt Weggeräumtes nicht neu an. Im Dateikopf steht `upload: nein`. Die Notizen sind dort nicht verschlüsselt.
 
+## Orte in Organic Maps
+
+Auf der Seite mit „Unsere Orte“ lassen sich alle Orte als KML-Datei an Organic Maps übergeben. Dort bleiben sie als Liste gespeichert und stehen auch ohne Netz auf der Karte. Übergeben werden Name, Adresse, Lage, Treffpunkt und Uhrzeit, keine Telefonnummern. Das geht nur auf Knopfdruck, je Gerät einmal, und die App erinnert, wenn sich Orte geändert haben. In Organic Maps gilt der Schutz dieser App nicht mehr.
+
 ## Kontoauszüge
 
 - Umsätze werden einzeln mit dem verglichen, was schon da ist: erst dieselbe Zeile, dann gleicher Betrag bis drei Tage daneben. Ein Eintrag kann nur einen Umsatz erklären, zwei gleiche Käufe am selben Tag bleiben also zwei.
