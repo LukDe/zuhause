@@ -3274,8 +3274,8 @@ async function connect(probe){
   newMode=true;$('#cn_pw2w')?.classList.remove('hide');$('#cn_newnote')?.classList.remove('hide');$('#cn_gen')?.classList.remove('hide');return msg('Zugang klappt ✓ Hier ist noch kein Haushalt: Passwort festlegen und wiederholen, dann „Verbinden“.')}
  try{if(saltSha){msg('Prüfe Passwort … (dauert ein paar Sekunden)');const j=JSON.parse(td.decode(await blob(saltSha)));
    if(j.kdf!=='argon2id'){CFG=null;return msg('Unbekanntes Datenformat.')}
-   RAW=await argon(pass,unb64(j.salt),64,{m:j.m,t:j.t,p:j.p});await useRaw(RAW);
-   try{if(td.decode(await dec(unb64(j.check),'check'))!=='zuhause-ok')throw 0}catch{KEY=MAC=null;RAW=null;CFG=null;return msg('Falsches Haushalts-Passwort.')}
+   let ok=0;for(const q of new Set([pass,pass.trim(),pass.trim().normalize('NFC')])){RAW=await argon(q,unb64(j.salt),64,{m:j.m,t:j.t,p:j.p});await useRaw(RAW);try{if(td.decode(await dec(unb64(j.check),'check'))==='zuhause-ok'){ok=1;break}}catch{}}
+   if(!ok){KEY=MAC=null;RAW=null;CFG=null;return msg('Falsches Haushalts-Passwort. Gerade erst geändert? Fertig war das nur, wenn die App danach eine neue PIN oder Face ID verlangt hat. Sonst gilt noch das alte.')}
    CFG.saltSha=saltSha}
   else{if(!newMode){newMode=true;$('#cn_pw2w').classList.remove('hide');$('#cn_newnote').classList.remove('hide');$('#cn_gen').classList.remove('hide');return msg('Hier ist noch kein Haushalt. Passwort wiederholen, um einen neuen anzulegen.')}
    if(pass.length<14)return msg('Das Haushalts-Passwort braucht mindestens 14 Zeichen. Tipp: „Vorschlag erzeugen“.');
@@ -3311,23 +3311,38 @@ async function doUnlock(mode){const msg=t=>{const e=$('#ul_msg');if(e)e.textCont
  catch(e){if(mode==='pin'){VAULT.fails=(VAULT.fails||0)+1;if(VAULT.fails>=10){waOff();await idb.clear();location.reload();return}await idb.set('vault',VAULT);return msg(`${VAULT.txt?'Falsches Passwort':'Falsche PIN'}. Noch ${10-VAULT.fails} Versuche, dann wird das Gerät zurückgesetzt.`)}return msg('Nicht entsperrt.')}
  if(VAULT.fails){VAULT.fails=0;await idb.set('vault',VAULT)}
  phase='app';await startApp()}
-async function rekey(){const msg=t=>{$('#rk_msg').textContent=t};const p=$('#rk_pw').value;
- if(p.length<14)return msg('Mindestens 14 Zeichen.');if(p!==$('#rk_pw2').value)return msg('Die Passwörter stimmen nicht überein.');
- msg('Hole aktuelle Daten …');await sync();if(syncErr)return msg('Keine Verbindung – bitte später nochmal.');
- const oK=KEY,oM=MAC,olds=[];for(const c of ALL){const p0=await pname('data/'+c);if(FILES[p0])olds.push([p0,FILES[p0]])}
- for(const x in FILES)if(/^r\//.test(x))olds.push([x,FILES[x]]);
- const files=Object.keys(FILES).filter(x=>x.startsWith('f/'));
- msg('Erzeuge neuen Schlüssel …');const salt=crypto.getRandomValues(new Uint8Array(16)),raw=await argon(p,salt,64);
- const nK=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);
- try{let i=0;for(const f of files){msg(`Verschlüssele Fotos neu … ${++i}/${files.length}`);const id=f.slice(2,-4);let pl;try{pl=await dec(await blob(FILES[f],true),'files/'+id,oK)}catch{continue}const r=await putFile(f,await enc(pl,'files/'+id,nK),'',FILES[f]);FILES[f]=r.content.sha}
-  if(FILES['privkey.bin']){const pl=await dec(await blob(FILES['privkey.bin'],true),'privkey',oK);const r=await putFile('privkey.bin',await enc(pl,'privkey',nK),'',FILES['privkey.bin']);FILES['privkey.bin']=r.content.sha}
-  RAW=raw;await useRaw(raw);SHA={};{const M={...DATA.meta};for(const k in M)if(k.startsWith('rz:')&&!M[k]._del)M[k]={_del:1,_u:Date.now()};DATA.meta=M}
-  for(const c of ALL)if(DATA[c]){msg('Verschlüssele Daten neu …');await doSave(c)}
-  if(PRAW)await idb.set('praw',await enc(PRAW,'praw'));
-  const r=await putFile('salt.json',te.encode(JSON.stringify({v:2,kdf:'argon2id',m:ARGON.m,t:ARGON.t,p:ARGON.p,cipher:'AES-256-GCM',salt:b64(salt),check:b64(await enc(te.encode('zuhause-ok'),'check'))},null,1)),'',FILES['salt.json']);CFG.saltSha=r.content.sha;FILES['salt.json']=r.content.sha;await saveCfg();
-  for(const[p0,sh]of olds){try{await gh('/contents/'+p0,{method:'DELETE',body:JSON.stringify({message:'Update',sha:sh,branch:BR})})}catch{}}
-  for(const[x]of olds)if(/^r\//.test(x))delete FILES[x];lsS('rz_neu',null);lsS('rz_sp',null);await idb.set('vault',null);phase='lockset';render();toast('Passwort geändert. Bitte dieses Gerät neu sperren; die anderen Geräte müssen sich neu verbinden.')}
- catch(e){KEY=oK;MAC=oM;msg('Abgebrochen – es wurde nichts Altes gelöscht. Bitte erneut versuchen.')}}
+/* Passwort ändern: Erst wird alles neu verschlüsselt danebengelegt, dann stellt eine einzige Änderung im Repo alles auf einmal um.
+   Bricht es vorher ab, gilt überall noch das alte Passwort und nichts ist angefasst. */
+async function rkGh(path,body,msg,method='POST'){for(let i=0;;i++){try{return await gh(path,{method,body:JSON.stringify(body)})}catch(e){const br=e.status===429||e.status===403&&/rate limit|abuse/i.test(e.body?.message||'');if(i>=6||e.status&&e.status<500&&!br)throw e;if(br){msg('GitHub bremst gerade. Es geht gleich weiter, bitte offen lassen …');await new Promise(r=>setTimeout(r,60e3))}else await new Promise(r=>setTimeout(r,800*(i+1)))}}}
+async function rekey(){const say=t=>{const e=$('#rk_msg');if(e)e.textContent=t},msg=t=>say(t+' Bitte die App offen lassen.');if(rekey.busy)return;const p=$('#rk_pw').value;
+ if(p!==p.trim())return say('Das Passwort beginnt oder endet mit einem Leerzeichen. Bitte entfernen.');
+ if(p.length<14)return say('Mindestens 14 Zeichen.');if(p!==$('#rk_pw2').value)return say('Die Passwörter stimmen nicht überein.');
+ rekey.busy=1;let wl=null;try{wl=await navigator.wakeLock?.request('screen')}catch{}
+ try{msg('Hole aktuelle Daten …');await sync();if(syncErr)return say('Keine Verbindung – bitte später nochmal. Es gilt weiter das alte Passwort.');
+  const head=(await gh('/git/ref/heads/'+BR)).object.sha,base=(await gh('/git/commits/'+head)).tree.sha,F={};for(const x of(await gh('/git/trees/'+base+'?recursive=1')).tree)if(x.type==='blob')F[x.path]=x.sha;
+  msg('Erzeuge neuen Schlüssel …');const oK=KEY,salt=crypto.getRandomValues(new Uint8Array(16)),raw=await argon(p,salt,64);
+  const nK=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-GCM',false,['encrypt','decrypt']),nM=await crypto.subtle.importKey('raw',raw.slice(32,64),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const T=[],up=async(path,bytes)=>{const r=await rkGh('/git/blobs',{content:b64(bytes),encoding:'base64'},say);T.push({path,mode:'100644',type:'blob',sha:r.sha});return r.sha},weg=path=>{if(F[path])T.push({path,mode:'100644',type:'blob',sha:null})};
+  const files=Object.keys(F).filter(x=>x.startsWith('f/'));let i=0;
+  // Was sich mit dem gemeinsamen Schlüssel nicht öffnen lässt, gehört einem privaten Bereich und bleibt, wie es ist. Ein Netzfehler bricht dagegen ab
+  for(const f of files){msg(`Verschlüssele Fotos neu … ${++i}/${files.length}.`);const id=f.slice(2,-4),by=await blob(F[f],true);let pl;try{pl=await dec(by,'files/'+id,oK)}catch{continue}await up(f,await enc(pl,'files/'+id,nK))}
+  if(F['privkey.bin'])await up('privkey.bin',await enc(await dec(await blob(F['privkey.bin'],true),'privkey',oK),'privkey',nK));
+  msg('Verschlüssele Daten neu …');const meta={...DATA.meta};for(const k in meta)if(k.startsWith('rz:')&&!meta[k]._del)meta[k]={_del:1,_u:Date.now()};
+  const N={};for(const c of ALL){weg(await pname('data/'+c));if(!DATA[c])continue;const tx=JSON.stringify({items:c==='meta'?meta:DATA[c]}),bytes=await enc(te.encode(tx),'data/'+c,nK);N[c]={tx,bytes,sha:await up(await pname('data/'+c,nM),bytes)}}
+  for(const x in F)if(/^r\//.test(x))weg(x);
+  const ssha=await up('salt.json',te.encode(JSON.stringify({v:2,kdf:'argon2id',m:ARGON.m,t:ARGON.t,p:ARGON.p,cipher:'AES-256-GCM',salt:b64(salt),check:b64(await enc(te.encode('zuhause-ok'),'check',nK))},null,1)));
+  msg('Stelle um …');const tree=await rkGh('/git/trees',{base_tree:base,tree:T},say),ci=await rkGh('/git/commits',{message:'Update',tree:tree.sha,parents:[head]},say);
+  try{await gh('/git/refs/heads/'+BR,{method:'PATCH',body:JSON.stringify({sha:ci.sha,force:false})})}
+  catch(e){let now=null;for(let k=0;k<5&&!now;k++){try{now=(await gh('/git/ref/heads/'+BR)).object.sha}catch{await new Promise(r=>setTimeout(r,2000))}}
+   if(!now)return say('Die Verbindung ist genau beim Umstellen abgebrochen. Es gilt das alte oder das neue Passwort. Bitte beide aufheben und die App neu laden.');
+   if(now!==ci.sha)return say('Währenddessen hat jemand etwas gespeichert. Es gilt weiter das alte Passwort, nichts ist verändert. Bitte noch einmal versuchen.')}
+  // Ab hier gilt das neue Passwort
+  CFG.saltSha=ssha;RAW=raw;await useRaw(raw);DATA.meta=meta;for(const k in SHA)delete SHA[k];for(const k in FILES)delete FILES[k];Object.assign(FILES,F);for(const t of T)if(t.sha)FILES[t.path]=t.sha;else delete FILES[t.path];
+  for(const c in N){const pn=await pname('data/'+c);seen(pn,N[c].sha);BASE[c]=N[c].tx;SYB[c]=N[c].bytes;DIRTY.delete(c);await idb.set('c:'+c,{sha:N[c].sha,bytes:N[c].bytes}).catch(()=>{})}
+  if(PRAW)await idb.set('praw',await enc(PRAW,'praw'));await saveCfg();rebuild();
+  lsS('rz_neu',null);lsS('rz_sp',null);await idb.set('vault',null);phase='lockset';render();toast('Passwort geändert. Bitte dieses Gerät neu sperren; die anderen Geräte müssen sich neu verbinden.')}
+ catch{say('Abgebrochen. Es gilt weiter das alte Passwort, nichts ist verändert. Bitte erneut versuchen.')}
+ finally{rekey.busy=0;try{wl?.release()}catch{}}}
 
 /* ================= Render ================= */
 const T={start:'',gesundheit:'Gesundheit',geld:'Geld',kalender:'Planen',pflichten:'Planen',mehr:'Mehr',vertraege:'Verträge',kredite:'Kredite',konten:'Konten',anschaffungen:'Anschaffungen',fahrzeuge:'Fahrzeuge',geschaefte:'Geschäfte',tiere:'Haustiere',essen:'Essensplan',dokumente:'Dokumente',haushalt:'Haushalt',import:'Import',chat:'Chat',notfall:'Notfall',ernstfall:'Ernstfall',hobbys:'Hobbys',anpassen:'Meine App',trennung:'Auszug & Trennung',willkommen:'Willkommen',woche:'Woche',ki:'KI-Freigabe',vorsorge:'Vorsorge',kompass:'Kompass',wohnen:'Wohnen',fair:'Wer macht was',familie:'Familie',rat:'Entscheiden',hilfe:'Unterstützen',kinder:'Zwei Zuhause',haus:'Haus und Besitz',beitrag:'Geben und Leihen',erinnern:'Familienbuch',raeume:'Räume',raumneu:'Neuer Raum',wissen:'Ins Notizprogramm',steuer:'Meine Steuer',bilanz:'Konten und Bilanz',planung:'Planung',sicherung:'Sicherung',privat:'Mein Bereich',importe:'Importe',listen:'Planen',fragen:'Hilfe',einkauf:'Einkauf',belege:'Belege',konto:'Konto',kasse:'Kasse',zahlen:'Zahlen',offen:'Offene Fragen',fehlt:'Was fehlt noch?',protokoll:'Protokoll'};
