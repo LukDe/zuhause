@@ -18,10 +18,10 @@ async function phone(o = {}) {
   if (!o.sw) await c.route(/\/app\.js/, r => { const s = fs.readFileSync(ROOT + '/app.js', 'utf8').trimEnd(); assert.ok(s.endsWith('}')); return r.fulfill({ contentType: 'text/javascript', body: s.slice(0, -1) + HOOK }); });
   p.setDefaultTimeout(12000); await p.goto(srv.url); await p.click('[data-os="android"]'); return p;
 }
-async function connect(p, neu) {
+async function connect(p, neu, pw = PW) {
   await p.click(neu ? '[data-ob="new"]' : '[data-ob="again"]');
   if (neu) { await p.click('[data-gerok="0"]'); await p.click('[data-obnext]'); await p.click('[data-obnext]'); }
-  await p.fill('#cn_repo', REPO); await p.fill('#cn_tok', TOKEN); await p.fill('#cn_pw', PW); if (neu) await p.fill('#cn_pw2', PW);
+  await p.fill('#cn_repo', REPO); await p.fill('#cn_tok', TOKEN); await p.fill('#cn_pw', pw); if (neu) await p.fill('#cn_pw2', pw);
   await p.click('[data-connect]'); await p.waitForSelector('[data-lock="pin"]', { timeout: 60000 });
 }
 const lock = async p => { await p.fill('#lk_pin', '246810'); await p.fill('#lk_pin2', '246810'); await p.click('[data-lock="pin"]'); };
@@ -143,5 +143,20 @@ test('Startet offline aus dem Speicher des Handys', { timeout: 60000 }, async ()
   await p.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; });
   await p.waitForFunction(() => navigator.serviceWorker.controller); eigen.close(); await assert.rejects(fetch(eigen.url));
   await p.reload(); await p.waitForSelector('[data-ob="new"]'); await p.context().close();
+});
+test('Passwort ändern: bei Abbruch bleibt alles lesbar, danach gilt nur das neue', { timeout: 120000 }, async () => {
+  const neu = 'Nöues-Passwort 2027!x', conn = async pw => { const p = await phone(); await p.click('[data-ob="again"]'); await p.fill('#cn_repo', REPO); await p.fill('#cn_tok', TOKEN); await p.fill('#cn_pw', pw); await p.click('[data-connect]'); await p.waitForFunction(() => document.querySelector('[data-lock="pin"]') || /Falsch|fehl/.test(document.querySelector('#cn_msg')?.textContent || ''), null, { timeout: 60000 }); const ok = await p.locator('[data-lock="pin"]').count(); await p.context().close(); return !!ok; };
+  const foto = await T(A, async () => { const c = document.createElement('canvas'); c.width = c.height = 20; return (await __t.upload(new File([await new Promise(r => c.toBlob(r, 'image/jpeg'))], 'a.jpg', { type: 'image/jpeg' }))).id; });
+  const lesbar = p => T(p, async id => { try { await __t.raw(id); return true; } catch { return false; } }, foto), stand = () => [...gh.files].map(([k, b]) => k + gh.sha(b)).sort();
+  const go = async (a, b = a) => { await A.evaluate(() => { location.hash = 'haushalt'; }); await A.fill('#rk_pw', a); await A.fill('#rk_pw2', b); await A.click('[data-rekey]'); }, sagt = re => A.waitForFunction(s => new RegExp(s).test(document.querySelector('#rk_msg')?.textContent || ''), re, { timeout: 60000 });
+  await sync(A); await until(A, n => n === 0);
+  await go(neu + ' '); await sagt('Leerzeichen');
+  const vor = stand(); let n = 0; gh.fail = m => m === 'POST' && ++n > 2 ? 404 : 0; await go(neu); await sagt('Abgebrochen'); gh.fail = null;
+  assert.deepEqual(stand(), vor); await sync(B); for (const p of [A, B]) assert.ok(await lesbar(p)); assert.ok(!await conn(neu));
+  gh.fail = m => { if (m === 'PATCH') gh.files.set('zwischen.txt', Buffer.from('x')); return 0; }; await go(neu); await sagt('hat jemand etwas gespeichert'); gh.fail = null; assert.ok(await lesbar(A));
+  const zahl = await T(A, () => __t.S.todos.length); await go(neu); await A.waitForSelector('[data-lock="pin"]', { timeout: 60000 }); await lock(A); await A.waitForFunction(() => __t.S.hh);
+  assert.ok(await lesbar(A)); assert.ok(!await conn(PW)); assert.ok(await conn(neu)); assert.ok(await conn(' ' + neu.normalize('NFD') + ' '));
+  await T(A, () => __t.put('todos', 'nach', { title: 'nach dem Wechsel', ts: 9 })); await until(A, n => n === 0); await sync(A); assert.equal(await T(A, () => __t.S.todos.length), zahl + 1);
+  const C = await phone(); await connect(C, false, neu); await lock(C); await C.waitForSelector('[data-iam]'); await C.locator('[data-iam]').first().click(); assert.ok(await lesbar(C)); assert.equal(await T(C, () => __t.S.todos.length), zahl + 1); await C.context().close();
 });
 test('Keine Skriptfehler und keine Verstöße gegen die Sicherheitsregel', () => assert.deepEqual(errors, []));
